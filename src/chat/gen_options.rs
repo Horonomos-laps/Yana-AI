@@ -24,6 +24,8 @@ pub enum ReasoningEffort {
     Low,
     Medium,
     High,
+    /// Only Claude has a level above High.
+    Max,
 }
 
 /// Gemini 2.5 thinking budgets in tokens, inside every 2.5 model's allowed range (Pro 128 to 32768, Flash 0 to 24576).
@@ -37,7 +39,8 @@ impl ReasoningEffort {
             "low" => Ok(Self::Low),
             "medium" => Ok(Self::Medium),
             "high" => Ok(Self::High),
-            _ => Err("reasoning_effort must be \"low\", \"medium\" or \"high\"".to_string()),
+            "max" => Ok(Self::Max),
+            _ => Err("reasoning_effort must be \"low\", \"medium\", \"high\" or \"max\"".to_string()),
         }
     }
 
@@ -46,6 +49,7 @@ impl ReasoningEffort {
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
+            Self::Max => "max",
         }
     }
 
@@ -53,17 +57,48 @@ impl ReasoningEffort {
         match self {
             Self::Low => GEMINI_BUDGET_LOW,
             Self::Medium => GEMINI_BUDGET_MEDIUM,
-            Self::High => GEMINI_BUDGET_HIGH,
+            // Gemini has no level above High, so `reasoning_levels` never offers Max there.
+            Self::High | Self::Max => GEMINI_BUDGET_HIGH,
         }
     }
 }
 
+/// Thinking counts toward `max_tokens`, so the default 4096 would let a high effort eat the whole answer.
+const REASONING_MAX_TOKENS: u32 = 16_000;
+
+/// Claude models that take `output_config.effort`, from Anthropic's effort page: Opus and Sonnet from 4.6, Haiku from
+/// 5, and every 5.x or later model of any family (Fable, Mythos included). Ids look like `claude-opus-5-5` with an
+/// optional date after; the older `claude-3-7-sonnet` shape and 4.5 and below are not listed there.
+fn claude_takes_effort(model: &str) -> bool {
+    let mut parts = model.strip_prefix("claude-").unwrap_or("").split('-');
+    let family = parts.next().unwrap_or_default();
+    let major: u32 = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    // The minor version is a short number; an 8 digit date there is not a minor version.
+    let minor: u32 = parts.next().filter(|part| part.len() <= 2).and_then(|part| part.parse().ok()).unwrap_or(0);
+    if !["opus", "sonnet", "haiku", "fable", "mythos"].contains(&family) {
+        return false;
+    }
+    major >= 5 || (major == 4 && minor >= 6 && ["opus", "sonnet"].contains(&family))
+}
+
 /// The one table of which (provider, model) take a reasoning setting. A model that is not named here gets nothing
 /// and a request for it is refused, because sending the parameter to a model that does not take it fails the turn.
-/// Anthropic is left out on purpose: with thinking on and a tool call, the API wants the thinking block sent back on
-/// the next round, and the headless history keeps text only.
 pub fn reasoning_supported(provider: &str, model: &str) -> bool {
+    !reasoning_levels(provider, model).is_empty()
+}
+
+/// The levels a (provider, model) accepts, empty when it takes none. Only Claude has Max.
+pub fn reasoning_levels(provider: &str, model: &str) -> Vec<ReasoningEffort> {
+    use ReasoningEffort::{High, Low, Max, Medium};
     let model = model.strip_prefix("models/").unwrap_or(model);
+    let listed = match provider {
+        "anthropic" => return if claude_takes_effort(model) { vec![Low, Medium, High, Max] } else { Vec::new() },
+        _ => base_supported(provider, model),
+    };
+    if listed { vec![Low, Medium, High] } else { Vec::new() }
+}
+
+fn base_supported(provider: &str, model: &str) -> bool {
     match provider {
         "openai" => {
             let o_series = ["o1", "o3", "o4"].iter().any(|prefix| model == *prefix || model.starts_with(&format!("{prefix}-")));
@@ -154,9 +189,8 @@ pub fn apply_gemini(config: &mut Value, options: GenerationOptions) {
 
 /// What `yana-rt reasoning` prints: the app greys its chip by this answer, so it has no table of its own to drift.
 pub fn reasoning_report(provider: &str, model: &str) -> Value {
-    let supported = reasoning_supported(provider, model);
-    let levels: Vec<&str> = if supported { vec!["low", "medium", "high"] } else { Vec::new() };
-    serde_json::json!({ "provider": provider, "model": model, "supported": supported, "levels": levels })
+    let levels: Vec<&str> = reasoning_levels(provider, model).into_iter().map(ReasoningEffort::name).collect();
+    serde_json::json!({ "provider": provider, "model": model, "supported": !levels.is_empty(), "levels": levels })
 }
 
 pub fn cmd_reasoning(provider: &str, model: &str, json: bool) -> i32 {
@@ -164,7 +198,7 @@ pub fn cmd_reasoning(provider: &str, model: &str, json: bool) -> i32 {
     if json {
         println!("{report}");
     } else if report["supported"] == true {
-        println!("{provider} {model}: reasoning levels low, medium, high");
+        println!("{provider} {model}: reasoning levels {}", report["levels"]);
     } else {
         println!("{provider} {model}: reasoning is not available");
     }
@@ -176,7 +210,7 @@ pub fn cmd_reasoning(provider: &str, model: &str, json: bool) -> i32 {
 pub fn apply_reasoning_openai(body: &mut Value, provider: &str, options: GenerationOptions) {
     let Some(effort) = options.reasoning else { return };
     let model = body["model"].as_str().unwrap_or_default().to_string();
-    if reasoning_supported(provider, &model) {
+    if reasoning_levels(provider, &model).contains(&effort) {
         body["reasoning_effort"] = serde_json::json!(effort.name());
     }
 }
@@ -184,8 +218,27 @@ pub fn apply_reasoning_openai(body: &mut Value, provider: &str, options: Generat
 /// Gemini 2.5 `generationConfig.thinkingConfig.thinkingBudget`.
 pub fn apply_reasoning_gemini(config: &mut Value, model: &str, options: GenerationOptions) {
     let Some(effort) = options.reasoning else { return };
-    if reasoning_supported("gemini", model) {
+    if reasoning_levels("gemini", model).contains(&effort) {
         config["thinkingConfig"] = serde_json::json!({ "thinkingBudget": effort.gemini_budget() });
+    }
+}
+
+/// Claude Messages API: adaptive thinking plus `output_config.effort`, for the models on Anthropic's effort page.
+/// A non-default `temperature` is refused with thinking on, so it is dropped, and `max_tokens` is raised unless the
+/// person set one, because thinking counts toward it.
+pub fn apply_reasoning_anthropic(body: &mut Value, options: GenerationOptions) {
+    let Some(effort) = options.reasoning else { return };
+    let model = body["model"].as_str().unwrap_or_default().to_string();
+    if !reasoning_levels("anthropic", &model).contains(&effort) {
+        return;
+    }
+    body["thinking"] = serde_json::json!({ "type": "adaptive" });
+    body["output_config"] = serde_json::json!({ "effort": effort.name() });
+    if let Some(object) = body.as_object_mut() {
+        object.remove("temperature");
+    }
+    if options.max_tokens.is_none() {
+        body["max_tokens"] = serde_json::json!(REASONING_MAX_TOKENS);
     }
 }
 
@@ -257,9 +310,73 @@ mod tests {
         assert_eq!(ReasoningEffort::parse("low"), Ok(ReasoningEffort::Low));
         assert_eq!(ReasoningEffort::parse("medium"), Ok(ReasoningEffort::Medium));
         assert_eq!(ReasoningEffort::parse("high"), Ok(ReasoningEffort::High));
-        for bad in ["", "LOW", "max", "off", "1", " low"] {
+        assert_eq!(ReasoningEffort::parse("max"), Ok(ReasoningEffort::Max));
+        for bad in ["", "LOW", "MAX", "off", "1", " low", "xhigh"] {
             assert!(ReasoningEffort::parse(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn claude_models_that_take_an_effort_level() {
+        for model in [
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-2",
+            "claude-opus-4-6",
+            "claude-opus-4-8",
+            "claude-sonnet-4-6",
+            "claude-opus-5-5-20260301",
+        ] {
+            assert!(reasoning_supported("anthropic", model), "{model}");
+        }
+        for model in [
+            "claude-sonnet-4-5",
+            "claude-opus-4-5",
+            "claude-haiku-4-5",
+            "claude-3-7-sonnet-latest",
+            "claude-opus-4-1",
+            "claude",
+            "",
+        ] {
+            assert!(!reasoning_supported("anthropic", model), "{model}");
+        }
+    }
+
+    #[test]
+    fn max_is_offered_only_where_the_provider_has_it() {
+        assert!(reasoning_levels("anthropic", "claude-opus-5-5").contains(&ReasoningEffort::Max));
+        assert!(!reasoning_levels("openai", "o3").contains(&ReasoningEffort::Max));
+        assert!(!reasoning_levels("gemini", "gemini-2.5-pro").contains(&ReasoningEffort::Max));
+        assert!(reasoning_levels("anthropic", "claude-sonnet-4-5").is_empty());
+    }
+
+    #[test]
+    fn claude_gets_adaptive_thinking_and_an_effort_and_loses_its_temperature() {
+        let mut body = json!({"model": "claude-opus-5-5", "max_tokens": 4096, "temperature": 0.4});
+        apply_reasoning_anthropic(&mut body, GenerationOptions::default().with_reasoning(Some(ReasoningEffort::Max)));
+        assert_eq!(body["thinking"], json!({"type": "adaptive"}));
+        assert_eq!(body["output_config"], json!({"effort": "max"}));
+        assert!(body.get("temperature").is_none(), "a non-default temperature is refused with thinking on");
+        assert_eq!(body["max_tokens"], json!(REASONING_MAX_TOKENS), "thinking counts toward max_tokens");
+    }
+
+    #[test]
+    fn claude_keeps_a_max_tokens_the_person_set() {
+        let options = GenerationOptions::parse(Some(2000), None).unwrap().with_reasoning(Some(ReasoningEffort::High));
+        let mut body = json!({"model": "claude-sonnet-5-5", "max_tokens": 2000});
+        apply_reasoning_anthropic(&mut body, options);
+        assert_eq!(body["max_tokens"], json!(2000));
+    }
+
+    #[test]
+    fn claude_is_untouched_without_a_request_or_on_an_unlisted_model() {
+        let mut plain = json!({"model": "claude-opus-5-5", "temperature": 0.4});
+        apply_reasoning_anthropic(&mut plain, GenerationOptions::default());
+        assert_eq!(plain, json!({"model": "claude-opus-5-5", "temperature": 0.4}));
+        let mut old = json!({"model": "claude-sonnet-4-5", "temperature": 0.4});
+        apply_reasoning_anthropic(&mut old, GenerationOptions::default().with_reasoning(Some(ReasoningEffort::High)));
+        assert_eq!(old, json!({"model": "claude-sonnet-4-5", "temperature": 0.4}));
     }
 
     #[test]

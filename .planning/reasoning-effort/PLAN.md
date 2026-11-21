@@ -16,9 +16,15 @@ The chip next to Act/Plan in the Yana app, greyed out since 1.0, becomes real: t
 4. `yana-rt reasoning --provider P --model M --json` prints `{"supported":bool,"levels":[...]}` so the app greys the chip by the same table, not its own copy.
 5. App: the chip becomes a small menu (Off, Low, Medium, High), enabled only when the runtime has the command and says supported for the chosen model; the choice is sent as `reasoning_effort` on the next turn and remembered.
 
+## Claude (added after reading Anthropic's effort and thinking pages)
+- Models that take `output_config.effort`: Opus and Sonnet from 4.6, Haiku from 5, and every 5.x or later model of any family. Levels Low, Medium, High, Max. Max exists only here.
+- Body: `thinking: {"type":"adaptive"}` and `output_config: {"effort": ...}`. A non-default `temperature` is a 400 with thinking on for newer models, so it is dropped; `max_tokens` goes to 16000 unless the person set one, because thinking counts toward it.
+- The earlier worry about thinking blocks in tool rounds turned out to be a quality issue, not an error: the docs do not name omitting them as one, and the stream parser already ignores `thinking` and `signature` deltas. Keeping them is still better for quality and is left for later.
+
 ## Left out on purpose
-- Anthropic: with thinking on and a tool call, the API needs the thinking block with its signature sent back on the next round. The headless history keeps text only, so turning it on would fail mid-turn. Needs its own change to the history first.
-- Gemini 3 (`thinkingLevel`), Groq/Ollama/DeepSeek, custom endpoints: not checked per model yet.
+- Gemini 3 (`thinkingLevel`), Groq, DeepSeek, custom endpoints: not checked per model yet.
+- Local models (Ollama, LM Studio, llama.cpp): Ollama's native API takes `think` and `/api/show` says whether a model does, but yana-rt talks to Ollama through its OpenAI-compatible endpoint, where the field is not documented. Needs a real Ollama with a thinking model to check before any code.
+- Anthropic models below the list above (4.5 and earlier, 3.x): they use `budget_tokens`, which newer models reject, and need the thinking blocks kept; not done.
 
 ## Verification
 - Unit: each rule of the table, body shape per provider, nothing requested changes nothing, unsupported refused, bad value refused.

@@ -185,8 +185,8 @@ pub(super) fn dispatch(provider_name: String, model: Option<String>) -> Result<(
         None => None,
         Some(name) => {
             let effort = super::gen_options::ReasoningEffort::parse(name).map_err(anyhow::Error::msg)?;
-            if !super::gen_options::reasoning_supported(provider.name(), &model) {
-                anyhow::bail!("reasoning_effort is not available for {} {model}", provider.name());
+            if !super::gen_options::reasoning_levels(provider.name(), &model).contains(&effort) {
+                anyhow::bail!("reasoning_effort {name} is not available for {} {model}", provider.name());
             }
             Some(effort)
         }

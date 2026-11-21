@@ -432,6 +432,7 @@ impl ChatProvider for OpenAiCompatProvider {
             "stream_options": { "include_usage": true },
         });
         super::gen_options::apply_openai_compat(&mut body, super::gen_options::active());
+        super::gen_options::apply_reasoning_openai(&mut body, &self.provider_name, super::gen_options::active());
         if !tools.is_empty() {
             body["tools"] = serde_json::Value::Array(
                 tools

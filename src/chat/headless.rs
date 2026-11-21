@@ -84,6 +84,10 @@ struct HeadlessTurnInput {
     /// Sampling temperature (0 to 2; Anthropic caps it at 1). Omitted: the provider's default.
     #[serde(default)]
     temperature: Option<f64>,
+    /// "low", "medium" or "high". Refused for a provider or model that is not known to take it
+    /// (`gen_options::reasoning_supported`); omitted: nothing is sent, as before.
+    #[serde(default)]
+    reasoning_effort: Option<String>,
 }
 
 /// `true` for Plan mode. Anything but the two known names is an error, never a silent fall back to Act.
@@ -177,8 +181,20 @@ pub(super) fn dispatch(provider_name: String, model: Option<String>) -> Result<(
     );
     let context = TurnContext::new(session.clone(), TurnOrigin::Desktop, true);
     let plan_mode = parse_mode(input.mode.as_deref())?;
+    let reasoning = match input.reasoning_effort.as_deref() {
+        None => None,
+        Some(name) => {
+            let effort = super::gen_options::ReasoningEffort::parse(name).map_err(anyhow::Error::msg)?;
+            if !super::gen_options::reasoning_supported(provider.name(), &model) {
+                anyhow::bail!("reasoning_effort is not available for {} {model}", provider.name());
+            }
+            Some(effort)
+        }
+    };
     super::gen_options::set_active(
-        super::gen_options::GenerationOptions::parse(input.max_tokens, input.temperature).map_err(anyhow::Error::msg)?,
+        super::gen_options::GenerationOptions::parse(input.max_tokens, input.temperature)
+            .map_err(anyhow::Error::msg)?
+            .with_reasoning(reasoning),
     );
     let tools = crate::chat::tools::catalog(&session);
     let tools = if plan_mode { crate::chat::tools::plan_mode_catalog(tools) } else { tools };

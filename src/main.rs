@@ -150,6 +150,18 @@ enum Commands {
         #[command(subcommand)]
         action: LevelAction,
     },
+    /// Whether a provider and model take a reasoning setting (low, medium, high).
+    /// The app greys its Reasoning chip by this answer.
+    ///
+    /// DOCTOR_DISPATCH_EXEMPT: read-only lookup of one table in this binary, called directly by the app; there is no Python canonical for it and nothing for `bin/yana` to add.
+    Reasoning {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        model: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Away mode: let the work continue while you are gone, inside a box you
     /// set first (time, a number of actions, a level from 3 to 5). Dangerous
     /// actions are never approved: they wait in a queue for you.
@@ -1425,6 +1437,7 @@ fn dispatch() {
                 std::process::exit(2);
             }
         }
+        Commands::Reasoning { provider, model, json } => std::process::exit(chat::cmd_reasoning(&provider, &model, json)),
         Commands::Away { action } => {
             let outcome = match action {
                 AwayAction::Start { minutes, budget, level, decided_by, json } => {

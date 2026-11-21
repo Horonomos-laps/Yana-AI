@@ -46,6 +46,7 @@ pub(crate) mod gemini;
 // `yana-rt os agent-list`.
 mod approval_preview;
 mod gen_options;
+pub use gen_options::cmd_reasoning;
 mod headless;
 pub(crate) mod history;
 mod input;

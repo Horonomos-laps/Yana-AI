@@ -17,13 +17,79 @@ pub const MAX_TEMPERATURE: f64 = 2.0;
 /// Anthropic accepts 0.0 to 1.0 only; a higher request is capped here instead of failing the whole turn.
 const ANTHROPIC_MAX_TEMPERATURE: f64 = 1.0;
 
+/// How much the model should reason before it answers. Asked by name from the IDE; only sent to a model that is
+/// known to accept it (`reasoning_supported`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReasoningEffort {
+    Low,
+    Medium,
+    High,
+}
+
+/// Gemini 2.5 thinking budgets in tokens, inside every 2.5 model's allowed range (Pro 128 to 32768, Flash 0 to 24576).
+const GEMINI_BUDGET_LOW: u32 = 1024;
+const GEMINI_BUDGET_MEDIUM: u32 = 8192;
+const GEMINI_BUDGET_HIGH: u32 = 24_576;
+
+impl ReasoningEffort {
+    pub fn parse(name: &str) -> Result<Self, String> {
+        match name {
+            "low" => Ok(Self::Low),
+            "medium" => Ok(Self::Medium),
+            "high" => Ok(Self::High),
+            _ => Err("reasoning_effort must be \"low\", \"medium\" or \"high\"".to_string()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    fn gemini_budget(self) -> u32 {
+        match self {
+            Self::Low => GEMINI_BUDGET_LOW,
+            Self::Medium => GEMINI_BUDGET_MEDIUM,
+            Self::High => GEMINI_BUDGET_HIGH,
+        }
+    }
+}
+
+/// The one table of which (provider, model) take a reasoning setting. A model that is not named here gets nothing
+/// and a request for it is refused, because sending the parameter to a model that does not take it fails the turn.
+/// Anthropic is left out on purpose: with thinking on and a tool call, the API wants the thinking block sent back on
+/// the next round, and the headless history keeps text only.
+pub fn reasoning_supported(provider: &str, model: &str) -> bool {
+    let model = model.strip_prefix("models/").unwrap_or(model);
+    match provider {
+        "openai" => {
+            let o_series = ["o1", "o3", "o4"].iter().any(|prefix| model == *prefix || model.starts_with(&format!("{prefix}-")));
+            // The first o1 releases do not take the parameter.
+            let early_o1 = model.starts_with("o1-mini") || model.starts_with("o1-preview");
+            let gpt5 = model.starts_with("gpt-5") && !model.contains("chat");
+            (o_series && !early_o1) || gpt5
+        }
+        "gemini" => model.starts_with("gemini-2.5-"),
+        _ => false,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GenerationOptions {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f64>,
+    pub reasoning: Option<ReasoningEffort>,
 }
 
 impl GenerationOptions {
+    pub fn with_reasoning(mut self, reasoning: Option<ReasoningEffort>) -> Self {
+        self.reasoning = reasoning;
+        self
+    }
+
     /// Validates what arrived in the stdin JSON. A wrong value is an error, never silently replaced by a default.
     pub fn parse(max_tokens: Option<i64>, temperature: Option<f64>) -> Result<Self, String> {
         let max_tokens = match max_tokens {
@@ -36,7 +102,7 @@ impl GenerationOptions {
             Some(t) if t.is_finite() && (0.0..=MAX_TEMPERATURE).contains(&t) => Some(t),
             Some(_) => return Err(format!("temperature must be a number from 0 to {MAX_TEMPERATURE}")),
         };
-        Ok(Self { max_tokens, temperature })
+        Ok(Self { max_tokens, temperature, reasoning: None })
     }
 }
 
@@ -83,6 +149,43 @@ pub fn apply_gemini(config: &mut Value, options: GenerationOptions) {
     }
     if let Some(temperature) = options.temperature {
         config["temperature"] = temperature_json(temperature);
+    }
+}
+
+/// What `yana-rt reasoning` prints: the app greys its chip by this answer, so it has no table of its own to drift.
+pub fn reasoning_report(provider: &str, model: &str) -> Value {
+    let supported = reasoning_supported(provider, model);
+    let levels: Vec<&str> = if supported { vec!["low", "medium", "high"] } else { Vec::new() };
+    serde_json::json!({ "provider": provider, "model": model, "supported": supported, "levels": levels })
+}
+
+pub fn cmd_reasoning(provider: &str, model: &str, json: bool) -> i32 {
+    let report = reasoning_report(provider, model);
+    if json {
+        println!("{report}");
+    } else if report["supported"] == true {
+        println!("{provider} {model}: reasoning levels low, medium, high");
+    } else {
+        println!("{provider} {model}: reasoning is not available");
+    }
+    0
+}
+
+/// OpenAI chat completions only: `reasoning_effort` for a model on the table. Other OpenAI-compatible providers
+/// (Ollama, Groq, a custom endpoint) never get it, whatever the model is called.
+pub fn apply_reasoning_openai(body: &mut Value, provider: &str, options: GenerationOptions) {
+    let Some(effort) = options.reasoning else { return };
+    let model = body["model"].as_str().unwrap_or_default().to_string();
+    if reasoning_supported(provider, &model) {
+        body["reasoning_effort"] = serde_json::json!(effort.name());
+    }
+}
+
+/// Gemini 2.5 `generationConfig.thinkingConfig.thinkingBudget`.
+pub fn apply_reasoning_gemini(config: &mut Value, model: &str, options: GenerationOptions) {
+    let Some(effort) = options.reasoning else { return };
+    if reasoning_supported("gemini", model) {
+        config["thinkingConfig"] = serde_json::json!({ "thinkingBudget": effort.gemini_budget() });
     }
 }
 
@@ -147,6 +250,101 @@ mod tests {
         }
         assert!(GenerationOptions::parse(Some(1), Some(0.0)).is_ok());
         assert!(GenerationOptions::parse(Some(32_000), Some(2.0)).is_ok());
+    }
+
+    #[test]
+    fn reasoning_levels_are_read_by_name_and_a_wrong_name_is_refused() {
+        assert_eq!(ReasoningEffort::parse("low"), Ok(ReasoningEffort::Low));
+        assert_eq!(ReasoningEffort::parse("medium"), Ok(ReasoningEffort::Medium));
+        assert_eq!(ReasoningEffort::parse("high"), Ok(ReasoningEffort::High));
+        for bad in ["", "LOW", "max", "off", "1", " low"] {
+            assert!(ReasoningEffort::parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_checked_models_are_offered_reasoning() {
+        for (provider, model) in [
+            ("openai", "o3"),
+            ("openai", "o3-mini"),
+            ("openai", "o4-mini"),
+            ("openai", "o1"),
+            ("openai", "gpt-5"),
+            ("openai", "gpt-5-mini"),
+            ("gemini", "gemini-2.5-pro"),
+            ("gemini", "gemini-2.5-flash"),
+            ("gemini", "models/gemini-2.5-flash"),
+        ] {
+            assert!(reasoning_supported(provider, model), "{provider} {model}");
+        }
+        for (provider, model) in [
+            ("openai", "gpt-4o"),
+            ("openai", "gpt-4.1"),
+            ("openai", "o1-mini"),
+            ("openai", "o1-preview"),
+            ("openai", "gpt-5-chat-latest"),
+            ("gemini", "gemini-2.0-flash"),
+            ("gemini", "gemini-1.5-pro"),
+            ("anthropic", "claude-sonnet-4-5"),
+            ("ollama", "o3"),
+            ("groq", "o3"),
+            ("custom", "gpt-5"),
+            ("openai", ""),
+        ] {
+            assert!(!reasoning_supported(provider, model), "{provider} {model}");
+        }
+    }
+
+    #[test]
+    fn openai_gets_reasoning_effort_only_for_a_checked_model() {
+        let options = GenerationOptions::default().with_reasoning(Some(ReasoningEffort::High));
+        let mut reasoning_model = json!({"model": "o3"});
+        let mut plain_model = json!({"model": "gpt-4o"});
+        let mut other_provider = json!({"model": "o3"});
+        apply_reasoning_openai(&mut reasoning_model, "openai", options);
+        apply_reasoning_openai(&mut plain_model, "openai", options);
+        apply_reasoning_openai(&mut other_provider, "ollama", options);
+        assert_eq!(reasoning_model, json!({"model": "o3", "reasoning_effort": "high"}));
+        assert_eq!(plain_model, json!({"model": "gpt-4o"}));
+        assert_eq!(other_provider, json!({"model": "o3"}));
+    }
+
+    #[test]
+    fn gemini_gets_a_thinking_budget_for_each_level() {
+        for (level, budget) in [
+            (ReasoningEffort::Low, 1024),
+            (ReasoningEffort::Medium, 8192),
+            (ReasoningEffort::High, 24_576),
+        ] {
+            let mut config = json!({"maxOutputTokens": 2048});
+            apply_reasoning_gemini(&mut config, "gemini-2.5-flash", GenerationOptions::default().with_reasoning(Some(level)));
+            assert_eq!(config["thinkingConfig"]["thinkingBudget"], json!(budget));
+            assert_eq!(config["maxOutputTokens"], json!(2048), "other settings are untouched");
+        }
+        let mut old_model = json!({});
+        apply_reasoning_gemini(&mut old_model, "gemini-2.0-flash", GenerationOptions::default().with_reasoning(Some(ReasoningEffort::High)));
+        assert_eq!(old_model, json!({}), "an unchecked model gets nothing");
+    }
+
+    #[test]
+    fn the_report_names_the_levels_only_for_a_supported_model() {
+        let yes = reasoning_report("openai", "o3");
+        assert_eq!(yes["supported"], json!(true));
+        assert_eq!(yes["levels"], json!(["low", "medium", "high"]));
+        let no = reasoning_report("anthropic", "claude-sonnet-4-5");
+        assert_eq!(no["supported"], json!(false));
+        assert_eq!(no["levels"], json!([]));
+    }
+
+    #[test]
+    fn no_reasoning_requested_changes_no_body() {
+        let options = GenerationOptions::default();
+        let mut openai = json!({"model": "o3"});
+        let mut gemini = json!({});
+        apply_reasoning_openai(&mut openai, "openai", options);
+        apply_reasoning_gemini(&mut gemini, "gemini-2.5-pro", options);
+        assert_eq!(openai, json!({"model": "o3"}));
+        assert_eq!(gemini, json!({}));
     }
 
     #[test]

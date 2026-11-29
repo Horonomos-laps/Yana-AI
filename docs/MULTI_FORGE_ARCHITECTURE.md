@@ -120,7 +120,7 @@ governance chỉ có một canonical source."* Concretely:
   "repositories": [
     {
       "name": "Yana-AI",
-      "primary_url": "https://github.com/yanacuti1121/Yana-AI",
+      "primary_url": "https://github.com/Horonomos-laps/Yana-AI",
       "mirrors": [
         {
           "provider": "gitlab",
@@ -131,7 +131,7 @@ governance chỉ có một canonical source."* Concretely:
         }
       ]
     },
-    { "name": "yana-web", "primary_url": "https://github.com/yanacuti1121/yana-web", "mirrors": [] },
+    { "name": "yana-web", "primary_url": "https://github.com/Horonomos-laps/yana-web", "mirrors": [] },
     { "name": "yana-wheelbot", "primary_url": "https://github.com/yanacuti1121/yana-wheelbot", "mirrors": [] }
   ]
 }
@@ -349,7 +349,7 @@ naive "mirror everything including credentials" approach would have.
 section was first written): anh chose GitLab Pull Mirroring specifically
 because `Yana-AI` is a **public** GitHub repo, so this design introduces
 **zero new secrets, on either side**. GitLab's Pull Mirror fetches over
-plain HTTPS from `https://github.com/yanacuti1121/Yana-AI.git` — a public
+plain HTTPS from `https://github.com/Horonomos-laps/Yana-AI.git` — a public
 clone URL needs no credential at all. No GitHub PAT, no deploy key, no
 GitLab CI variable, and nothing added to GitHub Actions' existing two
 secrets (`PYPI_TOKEN`, `CARGO_REGISTRY_TOKEN`). See

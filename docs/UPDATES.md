@@ -2,9 +2,12 @@
 
 `updates.html` and `updates-en.html` read public GitHub Releases from these repositories when opened or refreshed:
 
-- `yanacuti1121/Yana-AI`
-- `yanacuti1121/yana-wheelbot`
-- `yanacuti1121/Yana-AI-Chat_Teminal`
+- `Horonomos-laps/Yana-AI`
+- `Horonomos-laps/Yana-studio`
+- `Horonomos-laps/yana-wheelbot`
+- `Horonomos-laps/Yana-AI-Chat_Teminal`
+
+The page and its files are in the yana-web repository.
 
 To publish an extra announcement, edit `docs/updates-announcements.json` on the website's source branch. Add an object in the array, then deploy the site. Both languages are required:
 
@@ -17,7 +20,7 @@ To publish an extra announcement, edit `docs/updates-announcements.json` on the 
     "titleEn": "English title",
     "bodyVi": "Nội dung tiếng Việt.",
     "bodyEn": "English description.",
-    "url": "https://github.com/yanacuti1121/Yana-AI"
+    "url": "https://github.com/Horonomos-laps/Yana-AI"
   }
 ]
 ```

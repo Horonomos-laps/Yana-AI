@@ -55,7 +55,7 @@
 
 <table>
   <tr>
-    <td align="center" width="20%"><h3>45</h3><sub>subcommand runtime<br>trong một binary Rust</sub></td>
+    <td align="center" width="20%"><h3>46</h3><sub>subcommand runtime<br>trong một binary Rust</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>hook cho tool call<br>Pre, Post và Stop</sub></td>
     <td align="center" width="20%"><h3>290</h3><sub>file lõi<br>được ghim bằng SHA-256</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>agent chuyên biệt</sub></td>
@@ -151,7 +151,7 @@ không bỏ qua được bước kiểm tra quyền.
 thật nhưng chưa đủ tính năng. `Thử nghiệm` nghĩa là tùy chọn bật và chưa được kiểm chứng
 độc lập.
 
-`yana-rt` có 45 subcommand, không phụ thuộc Python. Đây là số đếm theo mã nguồn trên mọi
+`yana-rt` có 46 subcommand, không phụ thuộc Python. Đây là số đếm theo mã nguồn trên mọi
 cấu hình build, kể cả các lệnh nằm sau feature flag.
 
 ```text

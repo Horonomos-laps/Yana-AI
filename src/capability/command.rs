@@ -97,10 +97,12 @@ pub struct CommandOutcome {
 /// is that a command needs a person's approval to run at all.
 pub const AGENT_CHILD_ENV: &str = "YANA_AGENT_CHILD";
 
-/// Nothing here isolates a command: it runs in the working folder with the rights
-/// of the person's account. Levels that act without asking read this, so no
-/// command runs unattended until real isolation exists. The folder being worked
-/// in never supplies a wrapper script of its own.
+/// By default nothing isolates a command: it runs in the working folder with the
+/// rights of the person's account. A person can turn on confinement for a folder
+/// (`command_isolation`), but that narrows what a command reaches without proving
+/// it reaches nothing else, so this stays false: levels that act without asking
+/// read it, and no command runs unattended. The folder being worked in never
+/// supplies a wrapper script of its own.
 pub const COMMANDS_ARE_ISOLATED: bool = false;
 
 /// The program and PATH an approved command gets: a bare name is looked up, and
@@ -108,7 +110,7 @@ pub const COMMANDS_ARE_ISOLATED: bool = false;
 /// folder cannot stand in for the program the approver read. A name written with a
 /// path runs as written.
 #[cfg(unix)]
-fn outside_the_folder(program: &str, root: &Path, path: &OsStr) -> Result<(String, OsString), CapabilityError> {
+pub(super) fn outside_the_folder(program: &str, root: &Path, path: &OsStr) -> Result<(String, OsString), CapabilityError> {
     use super::program_path::is_bare_name;
     let home = std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok());
     // Without a PATH, the system's own directories.
@@ -188,14 +190,20 @@ fn run(root: &Path, argv: &[String], approved: bool) -> Result<Output, Capabilit
     }
     #[cfg(not(unix))]
     let _ = approved;
-    let mut command = Command::new(program);
+    // `prepare` leaves `argv` as it is unless the person confined this folder.
+    let mut full = vec![program];
+    full.extend_from_slice(&argv[1..]);
+    let prepared = super::command_isolation::prepare(&root, full)?;
+    let mut command = Command::new(&prepared.argv[0]);
     if let Some(path) = path {
         command.env("PATH", path);
     }
     command
-        .args(&argv[1..])
+        .args(&prepared.argv[1..])
         .current_dir(root)
-        .env(AGENT_CHILD_ENV, "1")
+        .env(AGENT_CHILD_ENV, "1");
+    prepared.apply(&mut command);
+    command
         .output()
         .map_err(|error| CapabilityError::SpawnFailed {
             detail: error.to_string(),

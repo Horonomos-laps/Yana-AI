@@ -31,7 +31,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GitChurn {
@@ -107,10 +106,7 @@ fn parse_numstat(output: &str) -> (u32, u32, u32) {
 }
 
 fn run_git(repo_dir: &Path, args: &[&str]) -> Result<String, GitMeasureError> {
-    let output = Command::new("git")
-        .current_dir(repo_dir)
-        .args(args)
-        .output()
+    let output = crate::capability::command_isolation::git(repo_dir, args)
         .map_err(|error| GitMeasureError::CommandFailed(format!("spawn git {args:?}: {error}")))?;
     if !output.status.success() {
         return Err(GitMeasureError::CommandFailed(format!(
@@ -127,6 +123,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+    use std::process::Command;
 
     /// Real git plumbing, not a mock: every test below runs actual `git`
     /// commands against a throwaway repo, matching this repo's own

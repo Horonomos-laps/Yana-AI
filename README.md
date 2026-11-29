@@ -55,7 +55,7 @@
 
 <table>
   <tr>
-    <td align="center" width="20%"><h3>45</h3><sub>runtime subcommands<br>in one Rust binary</sub></td>
+    <td align="center" width="20%"><h3>46</h3><sub>runtime subcommands<br>in one Rust binary</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>tool-call hooks<br>Pre, Post and Stop</sub></td>
     <td align="center" width="20%"><h3>290</h3><sub>core files<br>pinned by SHA-256</sub></td>
     <td align="center" width="20%"><h3>100 agents</h3><sub>specialist personas</sub></td>
@@ -153,7 +153,7 @@ The apps never call a model provider themselves. Studio sends every request thro
 `Live` means shipped and in use. `In development` means real code exists but is not
 feature-complete. `Experimental` means opt-in and not independently verified.
 
-`yana-rt` has 45 subcommands. Zero Python dependency. This is the source-defined count across feature builds, including feature-gated ones.
+`yana-rt` has 46 subcommands. Zero Python dependency. This is the source-defined count across feature builds, including feature-gated ones.
 
 ```text
 core/

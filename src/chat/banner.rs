@@ -7,7 +7,6 @@
 
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use std::process::Command;
 
 pub struct BannerInfo {
     /// Product version from `.claude-plugin/plugin.json`, or the crate's
@@ -20,8 +19,8 @@ pub struct BannerInfo {
     pub cwd: String,
 }
 
-/// Every `Command` in this file runs `.stdin(Stdio::null())`: this code
-/// runs inside `BannerInfo::gather()`, which `App::new()` calls only after
+/// Git here goes through `command_isolation::git`, which runs it with a null
+/// stdin: this code runs inside `BannerInfo::gather()`, which `App::new()` calls only after
 /// the TUI's raw-mode/alternate-screen has already been entered
 /// (`terminal_guard::TerminalGuard::new()` runs before `App::new()` in
 /// `mod.rs`'s `dispatch()`). Without an explicit null stdin, these `git`
@@ -32,11 +31,7 @@ pub struct BannerInfo {
 /// short of killing the process. A header-info helper must never be able
 /// to block on stdin under any circumstance.
 fn git_output(args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
+    let out = crate::capability::command_isolation::git(std::path::Path::new("."), args).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -76,10 +71,10 @@ impl BannerInfo {
         let version = read_plugin_version();
 
         let git_branch = git_output(&["branch", "--show-current"]);
-        let git_dirty = Command::new("git")
-            .args(["status", "--porcelain"])
-            .stdin(std::process::Stdio::null())
-            .output()
+        let git_dirty = crate::capability::command_isolation::git(
+            std::path::Path::new("."),
+            &["status", "--porcelain", "--ignore-submodules=dirty"],
+        )
             .ok()
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).lines().count());

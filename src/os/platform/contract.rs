@@ -109,6 +109,20 @@ pub trait SecretBackend {
 pub struct IsolationPlan {
     pub deny_network: bool,
     pub write_allowed_paths: Vec<PathBuf>,
+    /// Subtrees that stay read-only even inside an allowed one.
+    pub write_denied_paths: Vec<PathBuf>,
+    /// Single entries that cannot be written, renamed or removed; what is
+    /// inside them is not covered.
+    pub write_denied_entries: Vec<PathBuf>,
+    /// Subtrees that cannot be read at all.
+    pub read_denied_paths: Vec<PathBuf>,
+    /// Under each folder, paths matching the pattern stay read-only, at any
+    /// depth. The pattern is a fixed one of ours, never built from input.
+    pub write_denied_patterns: Vec<(PathBuf, &'static str)>,
+    /// Cut the ways out through the system: starting or scripting other
+    /// applications, the keychain and clipboard services, preferences, the
+    /// terminal, and signalling or inspecting processes outside.
+    pub deny_system_reach: bool,
 }
 
 /// Native process containment (sandbox-exec / cgroups+namespaces / Job

@@ -55,7 +55,7 @@
 
 <table>
   <tr>
-    <td align="center" width="20%"><h3>45</h3><sub>런타임 하위 명령<br>Rust 바이너리 하나</sub></td>
+    <td align="center" width="20%"><h3>46</h3><sub>런타임 하위 명령<br>Rust 바이너리 하나</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>도구 호출 hook<br>Pre, Post, Stop</sub></td>
     <td align="center" width="20%"><h3>290</h3><sub>핵심 파일<br>SHA-256으로 고정</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>전문 에이전트</sub></td>
@@ -150,7 +150,7 @@ flowchart LR
 `사용 중`은 배포되어 쓰이는 상태입니다. `개발 중`은 실제 코드가 있지만 기능이 완성되지
 않은 상태입니다. `실험`은 선택 사용이며 독립 검증을 거치지 않은 상태입니다.
 
-`yana-rt`의 하위 명령은 45개이며 Python 의존성이 없습니다. feature flag 뒤의 명령까지
+`yana-rt`의 하위 명령은 46개이며 Python 의존성이 없습니다. feature flag 뒤의 명령까지
 포함해 모든 빌드 구성의 소스 코드를 기준으로 센 수입니다.
 
 ```text

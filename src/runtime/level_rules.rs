@@ -43,9 +43,9 @@ const PACKAGE_CHANGES: &[(&str, &[&str])] = &[
 /// provider keys) and `chat` (which spends them). An agent never runs these for
 /// itself at any level, or a level could be raised by the agent it limits.
 const CONTROL_COMMANDS: &[(&str, &[&str])] = &[
-    ("yana-rt", &["level", "lease", "away", "authority", "os", "chat"]),
-    ("yana-ai", &["level", "lease", "away", "authority", "os", "chat"]),
-    ("yana-ai-rt", &["level", "lease", "away", "authority", "os", "chat"]),
+    ("yana-rt", &["level", "lease", "away", "authority", "os", "chat", "isolation"]),
+    ("yana-ai", &["level", "lease", "away", "authority", "os", "chat", "isolation"]),
+    ("yana-ai-rt", &["level", "lease", "away", "authority", "os", "chat", "isolation"]),
 ];
 
 /// Git subcommands that rewrite history, discard work or reach a remote.

@@ -17,25 +17,41 @@
 
 use super::error::CapabilityError;
 use super::repo::resolve_existing;
-use super::{encode, run, MAX_DIFF_BYTES};
+use super::{encode, MAX_DIFF_BYTES};
 use std::path::Path;
 
+/// Git through `command_isolation::git`: these reads happen without a person being
+/// asked, and a folder's settings can make git run programs.
+fn run_git(root: &Path, args: &[&str]) -> Result<String, CapabilityError> {
+    let output = super::command_isolation::git(root, args)
+        .map_err(|error| CapabilityError::SpawnFailed { detail: format!("git: {error}") })?;
+    if !output.status.success() {
+        return Err(CapabilityError::Io { detail: String::from_utf8_lossy(&output.stderr).trim().to_owned() });
+    }
+    String::from_utf8(output.stdout)
+        .map_err(|error| CapabilityError::InvalidUtf8 { requested: format!("git output: {error}") })
+}
+
+/// A staged diff never looks into a submodule, so it shows every changed pointer,
+/// whatever `.gitmodules` says to ignore.
+fn diff_args(staged: bool) -> Vec<&'static str> {
+    let mut args = vec!["diff", "--no-ext-diff", "--no-textconv"];
+    if staged {
+        args.extend(["--cached", "--ignore-submodules=none"]);
+    } else {
+        args.push("--ignore-submodules=dirty");
+    }
+    args
+}
+
 pub fn git_status(root: &Path) -> Result<String, CapabilityError> {
-    let root = root.to_string_lossy();
-    encode(
-        "git.status",
-        serde_json::json!({"output": run("git", &["-C", &root, "status", "--porcelain=v2", "--branch"])?}),
-        false,
-    )
+    // `dirty` still shows a changed submodule commit; only edits inside one are left out.
+    let args = ["status", "--porcelain=v2", "--branch", "--ignore-submodules=dirty"];
+    encode("git.status", serde_json::json!({"output": run_git(root, &args)?}), false)
 }
 
 pub fn git_diff(root: &Path, staged: bool) -> Result<String, CapabilityError> {
-    let root = root.to_string_lossy();
-    let mut text = if staged {
-        run("git", &["-C", &root, "diff", "--no-ext-diff", "--cached"])?
-    } else {
-        run("git", &["-C", &root, "diff", "--no-ext-diff"])?
-    };
+    let mut text = run_git(root, &diff_args(staged))?;
     let truncated = text.len() > MAX_DIFF_BYTES;
     if truncated {
         let mut end = MAX_DIFF_BYTES;
@@ -62,12 +78,9 @@ pub fn git_diff_path(root: &Path, staged: bool, path: &str) -> Result<String, Ca
     // in the UI still gets verified against the repo root, not trusted
     // as pre-sanitized just because it came from a git-status listing.
     resolve_existing(root, path)?;
-    let root_str = root.to_string_lossy();
-    let mut text = if staged {
-        run("git", &["-C", &root_str, "diff", "--no-ext-diff", "--cached", "--", path])?
-    } else {
-        run("git", &["-C", &root_str, "diff", "--no-ext-diff", "--", path])?
-    };
+    let mut args = diff_args(staged);
+    args.extend(["--", path]);
+    let mut text = run_git(root, &args)?;
     let truncated = text.len() > MAX_DIFF_BYTES;
     if truncated {
         let mut end = MAX_DIFF_BYTES;
@@ -97,19 +110,17 @@ fn validate_paths(root: &Path, paths: &[String]) -> Result<(), CapabilityError> 
 
 pub fn git_stage(root: &Path, paths: &[String]) -> Result<String, CapabilityError> {
     validate_paths(root, paths)?;
-    let root_str = root.to_string_lossy();
-    let mut args = vec!["-C", root_str.as_ref(), "add", "--"];
+    let mut args = vec!["add", "--"];
     args.extend(paths.iter().map(String::as_str));
-    run("git", &args)?;
+    run_git(root, &args)?;
     encode("git.stage", serde_json::json!({"paths": paths}), false)
 }
 
 pub fn git_unstage(root: &Path, paths: &[String]) -> Result<String, CapabilityError> {
     validate_paths(root, paths)?;
-    let root_str = root.to_string_lossy();
-    let mut args = vec!["-C", root_str.as_ref(), "restore", "--staged", "--"];
+    let mut args = vec!["restore", "--staged", "--"];
     args.extend(paths.iter().map(String::as_str));
-    run("git", &args)?;
+    run_git(root, &args)?;
     encode("git.unstage", serde_json::json!({"paths": paths}), false)
 }
 
@@ -119,8 +130,7 @@ pub fn git_commit(root: &Path, message: &str) -> Result<String, CapabilityError>
             detail: "commit message must not be empty".into(),
         });
     }
-    let root_str = root.to_string_lossy();
-    let output = run("git", &["-C", root_str.as_ref(), "commit", "-m", message])?;
+    let output = run_git(root, &["commit", "-m", message])?;
     encode("git.commit", serde_json::json!({"output": output}), false)
 }
 

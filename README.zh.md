@@ -55,7 +55,7 @@
 
 <table>
   <tr>
-    <td align="center" width="20%"><h3>45</h3><sub>运行时子命令<br>单个 Rust 二进制</sub></td>
+    <td align="center" width="20%"><h3>46</h3><sub>运行时子命令<br>单个 Rust 二进制</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>工具调用 hook<br>Pre、Post 与 Stop</sub></td>
     <td align="center" width="20%"><h3>290</h3><sub>核心文件<br>以 SHA-256 锁定</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>专业 agent</sub></td>
@@ -146,7 +146,7 @@ skill 教 agent 如何工作。只有 capability 能授予行动权限。
 `使用中` 表示已发布并在使用。`开发中` 表示已有真实代码但功能未完备。`实验性` 表示需手动
 启用，且未经独立验证。
 
-`yana-rt` 有 45 个子命令，不依赖 Python。这是按源码统计的所有构建配置的数量，包括 feature
+`yana-rt` 有 46 个子命令，不依赖 Python。这是按源码统计的所有构建配置的数量，包括 feature
 开关后面的命令。
 
 ```text

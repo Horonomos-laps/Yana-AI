@@ -28,7 +28,7 @@ Posts a comment on every PR:
 | Findings| 3      |
 ```
 
-→ [Full workflow template](../install/github-action.yml)
+→ [Full workflow template](../../.claude/docs/install/github-action.yml)
 
 ## Add Yana AI to your repo
 
@@ -53,4 +53,4 @@ yana-ai badge . --json    # machine-readable output
     fail-on: 'high'
 ```
 
-→ [Full workflow template](../install/github-action.yml)
+→ [Full workflow template](../../.claude/docs/install/github-action.yml)

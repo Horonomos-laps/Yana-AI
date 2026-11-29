@@ -38,7 +38,7 @@ secrets for this design.
 In the new GitLab project:
 
 1. Go to **Settings → Repository → Mirroring repositories**.
-2. **Git repository URL:** `https://github.com/yanacuti1121/Yana-AI.git`
+2. **Git repository URL:** `https://github.com/Horonomos-laps/Yana-AI.git`
 3. **Mirror direction:** `Pull`
 4. **Authentication method:** `None` (public repo — no token needed).
    If GitLab's UI insists on an auth method, `HTTP` with blank credentials

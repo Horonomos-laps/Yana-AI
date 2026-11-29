@@ -16,14 +16,12 @@ changed.
 
 ## App versions (GitHub Releases, not registries)
 
-The apps under `tools/` carry their own versions and ship through GitHub
-Releases, not PyPI or crates.io. They are separate from the three axes above.
+The apps live in their own repositories and are separate from the three axes above.
 
-| App | Version source | Release tag | Built by |
-|---|---|---|---|
-| **Yana Studio** | `tools/yana-studio/package.json` | `studio-v*` | `.github/workflows/yana-studio-desktop.yml` |
-| **Yana Desktop** | `tools/yana-desktop/package.json` | `v*` | `.github/workflows/desktop.yml` |
-| **Yana Web** | `tools/yana-web/package.json` | none | no workflow of its own; runs inside Desktop and in its Docker image |
+| App | Where | Release tag |
+|---|---|---|
+| **Yana for macOS** (includes Yana Studio) | [Yana-studio](https://github.com/Horonomos-laps/Yana-studio), `yana-app/` and `yana-ide/` | `app-v*` |
+| **Yana Web** | [yana-web](https://github.com/Horonomos-laps/yana-web) | none; run from source |
 
 To see what shipped last, run `gh release list` or
 `gh run list --workflow <workflow file>`. This table deliberately holds no

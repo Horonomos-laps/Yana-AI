@@ -39,7 +39,7 @@
   <a href="#yana-生态">生态</a> ·
   <a href="#内部结构">内部结构</a> ·
   <a href="#保护措施与边界">边界</a> ·
-  <a href="https://yana.vutam.link">网站</a>
+  <a href="https://yana.horonomos.com">网站</a>
 </p>
 
 <p align="center">
@@ -89,7 +89,7 @@ Antigravity。全部命令见 [COMMANDS.md](COMMANDS.md)。Yana 不发布到 npm
 
 **想用应用？** macOS 版 Yana 与 Yana Studio 在同一个下载包中，可从
 [Yana-studio 发布页](https://github.com/Horonomos-laps/Yana-studio/releases/latest) 或
-[yana.vutam.link](https://yana.vutam.link) 获取。需要 Apple Silicon 上的 macOS 14 或更高版本。
+[yana.horonomos.com](https://yana.horonomos.com) 获取。需要 Apple Silicon 上的 macOS 14 或更高版本。
 
 <!-- IMAGE: Yana Studio 在审批下运行 agent -->
 
@@ -236,7 +236,7 @@ MCP 调用；没有 Rust 运行时、仅在浏览器中运行的网页部署未�
 [已知限制](docs/reference/known-limitations.md)。
 
 四条示例命令，于 2026-11-14 在 `main` 的默认 hook 链上重新运行（引自
-[技术报告](https://yana.vutam.link/whitepaper-en.html) 表 1）：
+[技术报告](https://yana.horonomos.com/whitepaper-en.html) 表 1）：
 
 | agent 想执行的命令 | 结果 | 由哪一层处理，agent 得到什么提示 |
 | --- | --- | --- |
@@ -268,7 +268,7 @@ GitHub Releases 发布，使用独立标签。版本号容易过时，本页有�
 
 <p align="center">
   由一个人打造，没有团队，没有资助：<b>Vũ Văn Tâm</b>，越南<br>
-  <a href="https://yana.vutam.link/">yana.vutam.link</a> ·
+  <a href="https://yana.horonomos.com/">yana.horonomos.com</a> ·
   <a href="https://github.com/Horonomos-laps/Yana-AI">Yana-AI</a> ·
   <a href="https://github.com/Horonomos-laps/yana-web">yana-web</a> ·
   <a href="https://github.com/Horonomos-laps/Yana-studio">Yana-studio</a> ·

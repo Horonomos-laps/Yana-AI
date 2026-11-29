@@ -57,7 +57,7 @@ export const Outro: React.FC<{offset?: number}> = ({offset = 0}) => {
       <div style={{marginTop: 40, fontSize: 34, color: t.muted}}>Cùng Yana, làm việc với AI theo cách của bạn.</div>
       <div style={{display: 'flex', alignItems: 'center', gap: 28, marginTop: 58, opacity: ramp(f, 35, 55)}}>
         <div style={{background: t.ink, color: 'white', padding: '22px 32px', borderRadius: 44, fontSize: 30, fontWeight: 800, display: 'flex', gap: 20, alignItems: 'center'}}>Khám phá Yana <ArrowUpRight size={30} /></div>
-        <div style={{fontSize: 36, fontWeight: 800, color: t.ink}}>yana.vutam.link</div>
+        <div style={{fontSize: 36, fontWeight: 800, color: t.ink}}>yana.horonomos.com</div>
       </div>
     </div>
     <div style={{position: 'absolute', right: 145, top: 250, width: 300, height: 440, borderRadius: 160, background: '#eaf0ff', transform: `rotate(13deg) translateY(${Math.sin(f / 45) * 8}px)`, display: 'flex', alignItems: 'center', justifyContent: 'center'}}><ShieldCheck size={155} color={t.blue} strokeWidth={1.3} /></div>

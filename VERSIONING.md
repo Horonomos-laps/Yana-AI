@@ -110,7 +110,7 @@ Versioning table, and `.github/workflows/herald.yml` re-runs it on every
 `v*` tag push as defense-in-depth. See `docs/RELEASE-CHECKLIST.md`'s
 Step 6 for the full mechanism. (`docs/desktop.html` used to be a
 deliberate, documented gap here — different release cadence than the
-version fields above — but the file was retired 2026-09; yana.vutam.link
+version fields above — but the file was retired 2026-09; yana.horonomos.com
 is now a single page, `docs/index.html`, and the gap no longer applies.)
 
 **Scheduled re-verification, and publish parity (added 2026-08-23):**

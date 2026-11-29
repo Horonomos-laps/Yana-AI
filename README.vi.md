@@ -39,7 +39,7 @@
   <a href="#hệ-sinh-thái-yana">Hệ sinh thái</a> ·
   <a href="#bên-trong">Bên trong</a> ·
   <a href="#điều-gì-bảo-vệ-bạn-và-nó-dừng-ở-đâu">Giới hạn</a> ·
-  <a href="https://yana.vutam.link">Website</a>
+  <a href="https://yana.horonomos.com">Website</a>
 </p>
 
 <p align="center">
@@ -90,7 +90,7 @@ lên npm, xem [VERSIONING.md](VERSIONING.md).
 
 **Muốn dùng app?** Yana cho macOS và Yana Studio nằm chung một gói tải ở
 [trang phát hành Yana-studio](https://github.com/Horonomos-laps/Yana-studio/releases/latest) hoặc
-[yana.vutam.link](https://yana.vutam.link). Cần macOS 14 trở lên trên Apple Silicon.
+[yana.horonomos.com](https://yana.horonomos.com). Cần macOS 14 trở lên trên Apple Silicon.
 
 <!-- IMAGE: Yana Studio đang chạy agent có phê duyệt -->
 
@@ -243,7 +243,7 @@ Cursor không kiểm tra lệnh MCP, và bản web chạy trên trình duyệt k
 được quản trị đầy đủ. Chi tiết: [giới hạn đã biết](docs/reference/known-limitations.md).
 
 Bốn lệnh mẫu, chạy lại ngày 14/11/2026 với chuỗi hook mặc định trên `main` (theo
-[báo cáo kỹ thuật](https://yana.vutam.link/whitepaper.html), Bảng 1):
+[báo cáo kỹ thuật](https://yana.horonomos.com/whitepaper.html), Bảng 1):
 
 | Lệnh agent muốn chạy | Kết quả | Lớp nào chặn, và agent được báo gì |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ không ghi số phiên bản vì chúng nhanh cũ; các badge ở đầu trang �
 
 <p align="center">
   Do một người xây dựng, không đội ngũ, không tài trợ: <b>Vũ Văn Tâm</b>, Việt Nam<br>
-  <a href="https://yana.vutam.link/">yana.vutam.link</a> ·
+  <a href="https://yana.horonomos.com/">yana.horonomos.com</a> ·
   <a href="https://github.com/Horonomos-laps/Yana-AI">Yana-AI</a> ·
   <a href="https://github.com/Horonomos-laps/yana-web">yana-web</a> ·
   <a href="https://github.com/Horonomos-laps/Yana-studio">Yana-studio</a> ·

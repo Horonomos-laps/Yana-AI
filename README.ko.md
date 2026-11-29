@@ -39,7 +39,7 @@
   <a href="#yana-생태계">생태계</a> ·
   <a href="#내부-구조">내부 구조</a> ·
   <a href="#보호-장치와-한계">한계</a> ·
-  <a href="https://yana.vutam.link">웹사이트</a>
+  <a href="https://yana.horonomos.com">웹사이트</a>
 </p>
 
 <p align="center">
@@ -90,7 +90,7 @@ Cursor, Antigravity. 전체 명령은 [COMMANDS.md](COMMANDS.md)에 있습니다
 
 **앱을 원한다면** macOS용 Yana와 Yana Studio를
 [Yana-studio 릴리스](https://github.com/Horonomos-laps/Yana-studio/releases/latest) 또는
-[yana.vutam.link](https://yana.vutam.link)에서 한 번에 받을 수 있습니다. Apple Silicon의
+[yana.horonomos.com](https://yana.horonomos.com)에서 한 번에 받을 수 있습니다. Apple Silicon의
 macOS 14 이상이 필요합니다.
 
 <!-- IMAGE: 승인 절차와 함께 에이전트를 실행하는 Yana Studio -->
@@ -243,7 +243,7 @@ Cursor는 MCP 호출을 검사하지 않고, Rust 런타임 없이 브라우저�
 완전히 통제되지 않습니다. 자세한 내용: [알려진 한계](docs/reference/known-limitations.md).
 
 예시 명령 네 개를 2026-11-14에 `main`의 기본 hook 체인으로 다시 실행한 결과입니다
-([기술 보고서](https://yana.vutam.link/whitepaper-en.html) 표 1):
+([기술 보고서](https://yana.horonomos.com/whitepaper-en.html) 표 1):
 
 | 에이전트가 실행하려는 명령 | 결과 | 차단한 계층과 에이전트에게 알린 내용 |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ Cursor는 MCP 호출을 검사하지 않고, Rust 런타임 없이 브라우저�
 
 <p align="center">
   팀도 투자도 없이 한 사람이 만듭니다: <b>Vũ Văn Tâm</b>, 베트남<br>
-  <a href="https://yana.vutam.link/">yana.vutam.link</a> ·
+  <a href="https://yana.horonomos.com/">yana.horonomos.com</a> ·
   <a href="https://github.com/Horonomos-laps/Yana-AI">Yana-AI</a> ·
   <a href="https://github.com/Horonomos-laps/yana-web">yana-web</a> ·
   <a href="https://github.com/Horonomos-laps/Yana-studio">Yana-studio</a> ·

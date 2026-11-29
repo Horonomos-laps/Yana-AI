@@ -2,7 +2,7 @@
 
 **Trạng thái: DRAFT, CHƯA DUYỆT ĐỂ DÙNG CÔNG KHAI.** Anh Tâm gửi nguyên khối
 nội dung dưới đây ngày 2026-09-09 làm ngữ cảnh nền cho việc thiết kế
-`yana.vutam.link`, đồng thời nói rõ: *"nói trước là chưa xong đâu vẫn còn
+`yana.horonomos.com`, đồng thời nói rõ: *"nói trước là chưa xong đâu vẫn còn
 phần tích [phân tích/rà soát] kỹ trước khi làm được"* và ở cuối khối gốc:
 *"Nhưng trước khi sử dụng public copy, hãy kiểm tra lại với tôi."*
 
@@ -365,7 +365,7 @@ không auto-review vì repository chưa đủ 10 stars.
 Project có chất lượng kỹ thuật tăng nhanh hơn mức độ public awareness. Đây
 là một vấn đề hoàn toàn khác: build something ≠ people discover it.
 
-Ngày 08/09/2026 tôi bắt đầu kết nối `yana.vutam.link` để chuẩn bị cho một
+Ngày 08/09/2026 tôi bắt đầu kết nối `yana.horonomos.com` để chuẩn bị cho một
 homepage thực sự của Yana AI.
 
 ### 21. Một thứ khác cũng thay đổi: cách tôi nhìn AI

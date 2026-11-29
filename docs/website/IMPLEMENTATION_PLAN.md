@@ -34,7 +34,7 @@ findings before beginning the full implementation."*
 - Continuity Engine = 0 code, chỉ nhắc ở `/roadmap` nếu anh muốn công khai.
 - Yana OS quan hệ với Yana AI = CHA-CON (nền tảng bên dưới), không phải
   nhánh ngang hàng Studio — xác nhận bằng lời anh trong Program K Phase 0.
-- `docs/desktop.html` — **xoá hoàn toàn**, không redirect. `yana.vutam.link`
+- `docs/desktop.html` — **xoá hoàn toàn**, không redirect. `yana.horonomos.com`
   giờ đúng 1 trang (`docs/index.html`) làm homepage ecosystem. Đã dọn mọi
   tham chiếu: `check_counts.py` (core + .claude), `drift-check.sh`,
   `tests/test_project_metadata.py`, `VERSIONING.md`,

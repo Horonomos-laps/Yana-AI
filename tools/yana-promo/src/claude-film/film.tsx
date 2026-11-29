@@ -309,7 +309,7 @@ export const Film: React.FC<{frameOverride?: number}> = ({frameOverride}) => {
           <div style={{position: 'absolute', top: 634, padding: '0 46px', height: 84, borderRadius: 42, background: purple, color: '#fff', fontSize: 32, fontWeight: 900, display: 'grid', placeItems: 'center', opacity: cta, transform: `scale(${0.8 + 0.2 * cta})`, boxShadow: '0 18px 50px rgba(107,92,255,0.35)'}}>
             Khám phá Yana
           </div>
-          <div style={{position: 'absolute', top: 756, fontSize: 32, fontWeight: 700, color: '#6e6e78', letterSpacing: 0.5, opacity: url, transform: `translateY(${(1 - url) * 12}px)`}}>yana.vutam.link</div>
+          <div style={{position: 'absolute', top: 756, fontSize: 32, fontWeight: 700, color: '#6e6e78', letterSpacing: 0.5, opacity: url, transform: `translateY(${(1 - url) * 12}px)`}}>yana.horonomos.com</div>
         </div>
       )}
     </AbsoluteFill>

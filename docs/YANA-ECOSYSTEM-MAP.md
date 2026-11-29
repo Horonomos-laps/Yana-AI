@@ -2,7 +2,7 @@
 
 **Trạng thái:** Audit lần đầu, 2026-09-09, cập nhật 2026-09-10. Viết theo
 yêu cầu trực tiếp của anh Tâm trước khi tiếp tục redesign
-`yana.vutam.link` — dừng thiết kế, audit toàn bộ repo trước, coi repo là
+`yana.horonomos.com` — dừng thiết kế, audit toàn bộ repo trước, coi repo là
 source of truth, không suy luận rằng Yana Studio = toàn bộ Yana AI.
 
 **Thứ tự đọc đúng theo anh Tâm (2026-09-10):** `YANA-DEEP-ARCHITECTURE.md`
@@ -145,7 +145,7 @@ YANA AI  (hệ sinh thái — trung tâm là yana-rt)
 │     │     README của yana-desktop: *"the web app IS the desktop app"*
 │     ├── Yana AI Desktop (`tools/yana-desktop`) — **chỉ là Electron
 │     │     wrapper quanh Yana Web + bundled yana-rt, không có UI riêng.**
-│     │     Đây chính là cái đang bán trên yana.vutam.link hôm nay
+│     │     Đây chính là cái đang bán trên yana.horonomos.com hôm nay
 │     │     (v1.4.8, .dmg/.exe/.AppImage).
 │     ├── Yana Studio (`tools/yana-studio`) — app MỚI, TÁCH BIỆT, v0.1.0,
 │     │     UI riêng (terminal grid, file editor CodeMirror, git status,
@@ -216,7 +216,7 @@ YANA AI  (hệ sinh thái — trung tâm là yana-rt)
 | `yana-rt` Runtime | `src/` (Rust) | ✅ Sống, publish crates.io | Có — là phần "chạy được" nhất |
 | MCP server | `src/mcp.rs`, `src/capability/` | 🟡 Built nhưng **chưa merge vào `main`** (chỉ có ở branch cũ + 1 file zip untracked, theo `docs/YANA-CONTROL-PLANES.md` "Known gaps") | Không — chưa xong |
 | Yana Web | `tools/yana-web` | ✅ Sống, là UI thật | Có |
-| Yana AI Desktop | `tools/yana-desktop` | ✅ Sống, đang bán v1.4.8 | Có — đây là cái yana.vutam.link đang giới thiệu |
+| Yana AI Desktop | `tools/yana-desktop` | ✅ Sống, đang bán v1.4.8 | Có — đây là cái yana.horonomos.com đang giới thiệu |
 | Yana Studio | `tools/yana-studio` | 🟡 v0.1.0, đang xây, tự nhận chưa xong | Có thể nhắc, phải ghi rõ "đang phát triển" |
 | Yana OS / Program K | `docs/programs/PROGRAM-K-*` + code liên quan | 🟡 Draft, một phần readiness 40–55% | Không — chưa đủ chín |
 | Program J (Universal Capability Runtime) | `docs/programs/PROGRAM-J-SKELETON.md` | 🟡 Draft, 1 spike prototype đo thật (p50 0.134ms), chưa full implement | Không |
@@ -299,7 +299,7 @@ không gọi experimental là production.
 
 ## 7. Việc cần anh quyết định (chưa audit ra được, không đoán)
 
-1. **`yana.vutam.link` có cần dẫn tới cả `pip install yana-ai` NGAY trên
+1. **`yana.horonomos.com` có cần dẫn tới cả `pip install yana-ai` NGAY trên
    hero, hay hero chỉ nêu ý tưởng và đẩy chi tiết cài đặt xuống trang
    `/docs` riêng?** — README hiện có "Choose your first win" (3 cột: Run
    local AI / Govern a repository / Orchestrate work) — có thể tái dùng cấu
@@ -309,7 +309,7 @@ không gọi experimental là production.
    thiếu nhiều) hay chỉ dùng khung UI tĩnh + text "đang phát triển"?** — vì
    Studio tự nhận chưa xong, một ảnh chụp thật ở giai đoạn này có thể trông
    sơ sài trên landing page.
-3. **Domain `yana.vutam.link` có nên tách route riêng cho từng surface**
+3. **Domain `yana.horonomos.com` có nên tách route riêng cho từng surface**
    (`/` = Yana AI tổng, `/desktop` = Desktop app, `/studio` = Studio,
    `/docs` = CLI/governance) hay tất cả dồn một trang dài? Ảnh hưởng trực
    tiếp tới cấu trúc nav anh đề xuất (Yana / Products / Developers / Safety /

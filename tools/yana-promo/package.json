@@ -13,16 +13,16 @@
     "verify": "node scripts/verify-media.mjs"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.544",
-    "@remotion/fonts": "4.0.544",
-    "remotion": "4.0.544",
+    "@remotion/cli": "4.0.547",
+    "@remotion/fonts": "4.0.547",
+    "remotion": "4.0.547",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "lucide-react": "1.74.0"
+    "lucide-react": "1.79.0"
   },
   "devDependencies": {
     "typescript": "7.0.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0"
   },
   "overrides": {

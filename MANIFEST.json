@@ -445,7 +445,7 @@
     },
     "scripts": {
       "status": "imported",
-      "count": 137,
+      "count": 140,
       "actual_present": [
         "core/scripts/add-fact.sh",
         "core/scripts/add-session-fact.sh",
@@ -496,6 +496,9 @@
         "core/scripts/generate-wiki.sh",
         "core/scripts/giamthi-watch.sh",
         "core/scripts/giamthi_service.py",
+        "core/scripts/global_install.py",
+        "core/scripts/global_rules.py",
+        "core/scripts/global_secret_guard.py",
         "core/scripts/graph_builder.py",
         "core/scripts/graph_query.py",
         "core/scripts/guard_installer.py",
@@ -2808,7 +2811,7 @@
   "skills_stubs_archived": 88,
   "agents_count": 100,
   "hooks_count": 66,
-  "scripts_count": 137,
+  "scripts_count": 140,
   "commands_count": 170,
   "rules_count": 71
 }

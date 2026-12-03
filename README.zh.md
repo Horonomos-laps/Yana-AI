@@ -57,7 +57,7 @@
   <tr>
     <td align="center" width="20%"><h3>46</h3><sub>运行时子命令<br>单个 Rust 二进制</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>工具调用 hook<br>Pre、Post 与 Stop</sub></td>
-    <td align="center" width="20%"><h3>290</h3><sub>核心文件<br>以 SHA-256 锁定</sub></td>
+    <td align="center" width="20%"><h3>295</h3><sub>核心文件<br>以 SHA-256 锁定</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>专业 agent</sub></td>
     <td align="center" width="20%"><h3>2,036</h3><sub>工作知识 skill，<br>不授予权限</sub></td>
   </tr>
@@ -157,7 +157,7 @@ core/
 ├── skills/   # 2,036 个 skill
 ├── commands/ # 170 个 Claude Code 斜杠命令
 └── config/
-    └── core-lock.json    # SHA-256 清单，锁定 290 个核心文件
+    └── core-lock.json    # SHA-256 清单，锁定 295 个核心文件
 ```
 
 ## 内部结构

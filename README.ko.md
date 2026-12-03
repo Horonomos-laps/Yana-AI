@@ -57,7 +57,7 @@
   <tr>
     <td align="center" width="20%"><h3>46</h3><sub>런타임 하위 명령<br>Rust 바이너리 하나</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>도구 호출 hook<br>Pre, Post, Stop</sub></td>
-    <td align="center" width="20%"><h3>290</h3><sub>핵심 파일<br>SHA-256으로 고정</sub></td>
+    <td align="center" width="20%"><h3>295</h3><sub>핵심 파일<br>SHA-256으로 고정</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>전문 에이전트</sub></td>
     <td align="center" width="20%"><h3>2,036</h3><sub>작업 지식 스킬,<br>권한 없음</sub></td>
   </tr>
@@ -161,7 +161,7 @@ core/
 ├── skills/   # 2,036개 스킬
 ├── commands/ # 170개 Claude Code 슬래시 명령
 └── config/
-    └── core-lock.json    # SHA-256 manifest, 핵심 파일 290개 고정
+    └── core-lock.json    # SHA-256 manifest, 핵심 파일 295개 고정
 ```
 
 ## 내부 구조

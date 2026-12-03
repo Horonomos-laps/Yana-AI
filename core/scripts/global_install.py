@@ -18,6 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import global_rules  # same folder; Python puts a script's own folder on sys.path
+
 MARKER = "# yana-global"
 NAMED_SET = "yana-global"
 GUARD_TIMEOUT_SECS = 15
@@ -212,6 +214,8 @@ def install() -> int:
     for name, path, shape, data in planned:
         save(path, shape, data)
         sys.stdout.write(f"{name}: Yana is on for every folder ({path}).\n")
+    for line in global_rules.install():
+        sys.stdout.write(line + "\n")
     return 0
 
 
@@ -220,12 +224,14 @@ def uninstall() -> int:
     cleaned = [(path, shape, without_ours(load(path, shape), shape)) for path, shape in existing]
     for path, shape, data in cleaned:
         save(path, shape, data)
-    sys.stdout.write("Yana machine-wide hooks removed.\n")
+    global_rules.uninstall()
+    sys.stdout.write("Yana machine-wide hooks and rules removed.\n")
     return 0
 
 
 def status() -> int:
     states = [(name, has_ours(load(resolve(p), shape), shape)) for name, p, shape, _, _ in present()]
+    states.append(("Shared rules", global_rules.installed()))
     for name, on in states:
         sys.stdout.write(f"{name}: machine-wide protection {'on' if on else 'off'}\n")
     if any(name == "Codex" and on for name, on in states):

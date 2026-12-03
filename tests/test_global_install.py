@@ -183,3 +183,29 @@ def test_unexpected_cursor_file_stops_every_write(home, bad):
     assert run(home, "install", with_rt(home)).returncode == 1
     assert (home / ".cursor" / "hooks.json").read_text() == bad
     assert not (home / ".claude" / "settings.json").exists(), "one bad file must stop all writes"
+
+
+def test_shared_rules_go_in_as_one_block_and_come_out_clean(home):
+    (home / ".codex").mkdir()
+    (home / ".gemini").mkdir()
+    gemini = home / ".gemini" / "GEMINI.md"
+    original = "<!-- other:start -->\nkeep me\n<!-- other:end -->\n"
+    gemini.write_text(original)
+    run(home, "install", with_rt(home))
+    first = gemini.read_text()
+    assert "keep me" in first and first.count("<!-- yana-global:start -->") == 1
+    assert "# Yana: rules for every folder" in (home / ".claude" / "CLAUDE.md").read_text()
+    assert "<!-- yana-global:start -->" in (home / ".codex" / "AGENTS.md").read_text()
+    run(home, "install", with_rt(home))
+    assert gemini.read_text() == first, "installing twice changes nothing"
+    run(home, "uninstall", with_rt(home))
+    assert gemini.read_text() == original
+    assert (home / ".claude" / "CLAUDE.md").read_text() == ""
+
+
+def test_a_half_written_block_is_left_as_it_is(home):
+    claude_md = home / ".claude" / "CLAUDE.md"
+    claude_md.write_text("mine\n<!-- yana-global:end -->\n")
+    run(home, "install", with_rt(home))
+    assert claude_md.read_text().startswith("<!-- yana-global:start -->")
+    assert "mine" in claude_md.read_text()

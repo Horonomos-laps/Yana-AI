@@ -64,6 +64,7 @@ packages = ["src/yana_ai"]
 "core/commands" = "yana_ai/core/commands"
 "core/config" = "yana_ai/core/config"
 "core/gates" = "yana_ai/core/gates"
+"core/global" = "yana_ai/core/global"
 "core/hooks" = "yana_ai/core/hooks"
 "core/knowledge" = "yana_ai/core/knowledge"
 "core/lib" = "yana_ai/core/lib"

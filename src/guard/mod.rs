@@ -26,12 +26,14 @@
 mod blast_paths;
 mod blast_radius;
 mod entry_point_check;
+mod host;
 pub mod lock;
 mod portable;
 mod self_mod;
 mod token_budget;
 
 use clap::Subcommand;
+use host::Host;
 pub use portable::check_command;
 #[cfg(test)]
 use portable::{
@@ -46,7 +48,12 @@ pub enum GuardAction {
     /// PreToolUse(Bash) — block destructive shell commands (rm -rf, force-push,
     /// DROP TABLE, npm publish...). Rust port of core/hooks/guard-destructive.sh
     /// — identical rules and deny messages, no `jq` dependency.
-    Destructive,
+    Destructive {
+        /// Which coding tool sends the payload: decides where the command is
+        /// read from and how the deny is written.
+        #[arg(long, value_enum, default_value_t = Host::Claude)]
+        host: Host,
+    },
     /// PreToolUse(.*) — token budget tracking + loop circuit breaker. Rust port
     /// of core/hooks/token-budget-guard.sh — same state files
     /// (token-budget.json / circuit-state.json), no Node.js spawn per check.
@@ -101,7 +108,7 @@ pub enum GuardAction {
 
 pub fn dispatch(action: GuardAction) {
     let code = match action {
-        GuardAction::Destructive => cmd_destructive(),
+        GuardAction::Destructive { host } => cmd_destructive(host),
         GuardAction::TokenBudget { tool } => token_budget::cmd_token_budget(tool),
         GuardAction::BlastRadius => blast_radius::cmd_blast_radius(),
         GuardAction::SelfMod => self_mod::cmd_self_mod(),
@@ -124,7 +131,9 @@ pub fn dispatch(action: GuardAction) {
 struct HookEvent {
     #[serde(default)]
     tool_name: String,
+    // Read by the parsing tests; the destructive guard now reads through `host`.
     #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
     tool_input: serde_json::Value,
 }
 
@@ -257,18 +266,10 @@ fn collect_command_like_strings_at(v: &serde_json::Value, out: &mut Vec<String>,
 }
 
 fn deny_json(reason: &str) -> i32 {
-    let out = serde_json::json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason
-        }
-    });
-    println!("{out}");
-    2
+    Host::Claude.deny(reason)
 }
 
-fn cmd_destructive() -> i32 {
+fn cmd_destructive(host: Host) -> i32 {
     let mut buf = String::new();
     if std::io::stdin().read_to_string(&mut buf).is_err() {
         // Mirrors the bash version's fail-closed philosophy: a guard that
@@ -276,7 +277,7 @@ fn cmd_destructive() -> i32 {
         // must not pass it through silently. The bash script's analogue is
         // the missing-`jq` case (also a deny); this is the Rust equivalent
         // for the rarer "stdin itself is unreadable" failure.
-        return deny_json(
+        return host.deny(
             "Blocked: the destructive-command guard could not read the tool-call payload from stdin. \
              Failing closed rather than allowing an unverified command through.",
         );
@@ -286,7 +287,7 @@ fn cmd_destructive() -> i32 {
     // error — that just means no tool_input.command to inspect, matching the
     // bash version's `jq -r '.tool_input.command // ""'` on empty input.
     if buf.trim().is_empty() {
-        return 0;
+        return host.allow();
     }
 
     // SECURITY FIX (2026-07-10, same review as split_segments above):
@@ -300,21 +301,20 @@ fn cmd_destructive() -> i32 {
     // `jq -r` on invalid JSON under `set -euo pipefail` aborts the whole
     // script with jq's own exit code, not a deny decision — this Rust path
     // is stricter than that, not just "finally matching bash.")
-    let event: HookEvent = match serde_json::from_str(&buf) {
-        Ok(event) => event,
-        Err(_) => {
-            return deny_json(
-                "Blocked: the destructive-command guard received a tool-call payload that isn't valid JSON. \
-                 Failing closed rather than allowing an unverified command through.",
-            );
-        }
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(&buf) else {
+        return host.deny(
+            "Blocked: the destructive-command guard received a tool-call payload that isn't valid JSON. \
+             Failing closed rather than allowing an unverified command through.",
+        );
     };
-    let primary = event
-        .tool_input
-        .get("command")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    // A payload not shaped like this tool's call (see `host::Host::parse`) is
+    // refused the same way: an unreadable call cannot be shown to be safe.
+    let Some(call) = host.parse(&payload) else {
+        return host.deny(
+            "Blocked: the destructive-command guard received a tool-call payload it does not recognise \
+             for this coding tool. Failing closed rather than allowing an unverified command through.",
+        );
+    };
 
     // MCP tool calls (tool_name like mcp__<server>__<tool>) don't share a
     // single field path for command/script content the way native tools do
@@ -323,18 +323,22 @@ fn cmd_destructive() -> i32 {
     // (any nesting depth) and check each candidate independently below.
     // Mirrors core/hooks/guard-destructive.sh's CANDIDATES array — bash and
     // Rust must stay in sync (see the "Non-negotiable" note in that file).
-    let mut candidates = vec![primary];
-    if event.tool_name.starts_with("mcp__") {
-        collect_command_like_strings(&event.tool_input, &mut candidates);
+    // Other coding tools name MCP tools differently, so `Host::search_all_args`
+    // widens this search for them (see host.rs).
+    let mut candidates = call.commands;
+    if host.search_all_args(&call.tool_name) {
+        collect_command_like_strings(&call.args, &mut candidates);
     }
+    candidates.sort();
+    candidates.dedup();
 
     for command in candidates.iter().filter(|c| !c.is_empty()) {
         if let Some(reason) = check_command(command) {
-            return deny_json(reason);
+            return host.deny(reason);
         }
     }
 
-    0
+    host.allow()
 }
 
 #[cfg(test)]

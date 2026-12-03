@@ -8,6 +8,18 @@ All notable changes to Yana AI release packs are documented here.
 
 ---
 
+## Unreleased (1.5.7): install Yana once for every folder
+
+- `yana-ai install --global` adds Yana's hooks to each coding tool found on the
+  machine, in its own user-level file: Claude Code, Codex, Gemini CLI,
+  Antigravity CLI and Cursor. Projects need no install of their own. Existing
+  hooks are kept, a backup is written first, and `--remove` takes it all out.
+- `yana-rt guard destructive --host <tool>` reads each tool's payload and
+  writes the deny the way that tool reads it. Without `--host` it works as before.
+- One short rule file, `core/global/YANA.md`, goes into each tool's
+  instruction file as a marked block.
+- Codex runs a hook only after you trust it (`/hooks`, then `t`).
+
 ## yana-rt (crates.io), yana-ai (PyPI) and product 1.5.6: the app's Auto mode works (2026-11-28)
 
 - A headless chat turn may name its lease subject (`agent_id`, for example

@@ -13,9 +13,8 @@ OTHER = {"matcher": "*", "hooks": [{"type": "command", "command": "other-tool"}]
 
 
 def run(home: Path, action: str, path: str | None = None) -> subprocess.CompletedProcess:
-    env = {**os.environ, "HOME": str(home)}
-    if path is not None:
-        env["PATH"] = path
+    # An isolated PATH by default, so the machine's own gemini/agy are never seen.
+    env = {**os.environ, "HOME": str(home), "PATH": path or f"{home / 'none'}{os.pathsep}/usr/bin{os.pathsep}/bin"}
     return subprocess.run(
         [sys.executable, str(SCRIPT), action], env=env, capture_output=True, text=True, timeout=30
     )
@@ -134,3 +133,53 @@ def test_status_reports_both_states(home):
     assert run(home, "status").returncode == 1
     run(home, "install", with_rt(home))
     assert run(home, "status").returncode == 0
+
+
+def add_tool(home: Path, name: str) -> None:
+    tool = home / "bin" / name
+    tool.write_text("#!/bin/sh\nexit 0\n")
+    tool.chmod(0o755)
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text())
+
+
+def test_other_tools_are_wired_in_their_own_shape(home):
+    add_tool(home, "gemini")
+    add_tool(home, "agy")
+    (home / ".codex").mkdir()
+    (home / ".cursor").mkdir()
+    gemini = home / ".gemini" / "settings.json"
+    agy = home / ".gemini" / "config" / "hooks.json"
+    agy.parent.mkdir(parents=True)
+    gemini.write_text(json.dumps({"hooks": {"BeforeTool": [OTHER]}, "ide": {"x": 1}}))
+    agy.write_text(json.dumps({"someone-else": {"PreToolUse": []}}))
+    assert run(home, "install", with_rt(home)).returncode == 0
+    assert "--host codex" in commands(read_json(home / ".codex" / "hooks.json"), "PreToolUse")[0]
+    gemini_data = read_json(gemini)
+    assert gemini_data["ide"] == {"x": 1} and "other-tool" in commands(gemini_data, "BeforeTool")
+    assert any("--host gemini" in c for c in commands(gemini_data, "BeforeTool"))
+    agy_data = read_json(agy)
+    assert "someone-else" in agy_data and "--host agy" in agy_data["yana-global"]["PreToolUse"][0]["hooks"][0]["command"]
+    cursor = read_json(home / ".cursor" / "hooks.json")["hooks"]["preToolUse"][0]
+    assert cursor["failClosed"] is True and "--host cursor" in cursor["command"]
+    assert run(home, "status", with_rt(home)).returncode == 0
+    assert run(home, "uninstall", with_rt(home)).returncode == 0
+    assert read_json(gemini) == {"hooks": {"BeforeTool": [OTHER]}, "ide": {"x": 1}}
+    assert read_json(agy) == {"someone-else": {"PreToolUse": []}}
+
+
+def test_tools_not_on_the_machine_are_left_alone(home):
+    run(home, "install", with_rt(home))
+    for path in [".codex/hooks.json", ".gemini/settings.json", ".gemini/config/hooks.json", ".cursor/hooks.json"]:
+        assert not (home / path).exists(), path
+
+
+@pytest.mark.parametrize("bad", ['{"version": 2}', '{"hooks": {"preToolUse": {}}}', "[]"])
+def test_unexpected_cursor_file_stops_every_write(home, bad):
+    (home / ".cursor").mkdir()
+    (home / ".cursor" / "hooks.json").write_text(bad)
+    assert run(home, "install", with_rt(home)).returncode == 1
+    assert (home / ".cursor" / "hooks.json").read_text() == bad
+    assert not (home / ".claude" / "settings.json").exists(), "one bad file must stop all writes"

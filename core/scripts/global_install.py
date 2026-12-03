@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Install Yana's protection for every folder, through ~/.claude/settings.json.
+"""Install Yana's protection for every folder, in each coding tool's own
+user-level hook file: Claude Code, Codex, Gemini CLI, Antigravity CLI, Cursor.
 
-Only entries carrying MARKER are ever added or removed; everything else in the
-user's settings is left as it is.
+Only entries carrying MARKER (or, for Antigravity, the NAMED_SET key) are ever
+added or removed; everything else in those files is left as it is.
 """
 
-# The hook may run under macOS's own Python 3.9.
+# Runs under macOS's own Python 3.9 too.
 from __future__ import annotations
 
 import json
@@ -15,128 +16,176 @@ import shutil
 import sys
 import tempfile
 import time
-from fnmatch import fnmatch
 from pathlib import Path
 
 MARKER = "# yana-global"
+NAMED_SET = "yana-global"
 GUARD_TIMEOUT_SECS = 15
 NOTICE_TIMEOUT_SECS = 5
 DEFAULT_FILE_MODE = 0o600
-EVENTS = ("PreToolUse", "SessionStart")
-SECRET_NAMES = (".env", ".env.*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa", "id_ed25519")
-SECRET_PATHS = ("*/.ssh/*", "*/.aws/credentials", "*/.aws/config", "*/.kube/config")
-TEMPLATE_SUFFIXES = (".example", ".sample", ".template")
-BLOCK_EXIT = 2
+SECRET_GUARD = "global_secret_guard.py"
+RT_MISSING = "Yana: khong tim thay yana-rt, phien nay KHONG duoc bao ve."
+# Neutral on purpose: a model that reads "blocks destructive commands" tends to
+# refuse on its own, so the hook, not the model's guess, should do the blocking.
+ON_TEXT = "Yana đang bảo vệ phiên này."
+OFF_TEXT = "CẢNH BÁO: không tìm thấy yana-rt, Yana KHÔNG bảo vệ phiên này."
 
 
 class SettingsError(Exception):
     pass
 
 
-def settings_path() -> Path:
-    # resolve(): a symlinked settings.json (dotfiles repo) must stay a symlink.
-    return (Path.home() / ".claude" / "settings.json").resolve()
+def home(*parts: str) -> Path:
+    return Path.home().joinpath(*parts)
 
 
-def load(path: Path) -> dict:
+def guard_copy() -> Path:
+    return home(".yana-ai", "hooks", SECRET_GUARD)
+
+
+def tagged(command: str) -> str:
+    return f"{command} {MARKER}"
+
+
+def group(command: str, timeout: int | None, matcher: str | None = None) -> dict:
+    handler = {"type": "command", "command": tagged(command)}
+    if timeout:
+        handler["timeout"] = timeout
+    return {"matcher": matcher, "hooks": [handler]} if matcher else {"hooks": [handler]}
+
+
+def guard_command(runtime: str, host: str) -> str:
+    rt = shlex.quote(runtime)
+    return f"if [ -x {rt} ]; then exec {rt} guard destructive --host {host}; else echo '{RT_MISSING}' >&2; exit 1; fi"
+
+
+def notice_group(runtime: str, on: dict, off: dict) -> dict:
+    rt = shlex.quote(runtime)
+    command = f"if [ -x {rt} ]; then echo {shlex.quote(json.dumps(on))}; else echo {shlex.quote(json.dumps(off))}; fi"
+    return group(command, NOTICE_TIMEOUT_SECS)
+
+
+def secret_group() -> dict:
+    python = shlex.quote(shutil.which("python3") or sys.executable)
+    script = shlex.quote(str(guard_copy()))
+    warning = "Yana: thieu bo chan file bi mat, file nay KHONG duoc bao ve."
+    command = f"if [ -f {script} ]; then exec {python} {script}; else echo '{warning}' >&2; exit 1; fi"
+    return group(command, GUARD_TIMEOUT_SECS, "Write|Edit|MultiEdit|NotebookEdit")
+
+
+def context(text: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+
+
+def claude_hooks(runtime: str) -> dict:
+    return {
+        "PreToolUse": [group(guard_command(runtime, "claude"), GUARD_TIMEOUT_SECS, "Bash|mcp__.*"), secret_group()],
+        "SessionStart": [notice_group(runtime, {"systemMessage": ON_TEXT}, {"systemMessage": OFF_TEXT})],
+    }
+
+
+def codex_hooks(runtime: str) -> dict:
+    return {
+        "PreToolUse": [group(guard_command(runtime, "codex"), GUARD_TIMEOUT_SECS, "Bash")],
+        "SessionStart": [notice_group(runtime, context(ON_TEXT), context(OFF_TEXT))],
+    }
+
+
+def gemini_hooks(runtime: str) -> dict:
+    # No matcher: Gemini names MCP tools its own way, and the guard reads every call.
+    # No timeout: Gemini counts it in milliseconds; its default is used.
+    return {"BeforeTool": [group(guard_command(runtime, "gemini"), None)]}
+
+
+def agy_hooks(runtime: str) -> dict:
+    # No matcher: Antigravity's task tools can carry commands too.
+    return {"PreToolUse": [group(guard_command(runtime, "agy"), None)]}
+
+
+def cursor_hooks(runtime: str) -> dict:
+    entry = {"command": tagged(guard_command(runtime, "cursor")), "timeout": GUARD_TIMEOUT_SECS, "failClosed": True}
+    return {"preToolUse": [entry]}
+
+
+# name, hook file, shape, hooks, is the tool on this machine
+TOOLS = (
+    ("Claude Code", lambda: home(".claude", "settings.json"), "events", claude_hooks, lambda: True),
+    ("Codex", lambda: home(".codex", "hooks.json"), "events", codex_hooks, lambda: home(".codex").is_dir()),
+    ("Gemini CLI", lambda: home(".gemini", "settings.json"), "events", gemini_hooks, lambda: bool(shutil.which("gemini"))),
+    ("Antigravity CLI", lambda: home(".gemini", "config", "hooks.json"), "named", agy_hooks,
+     lambda: bool(shutil.which("agy")) or home(".gemini", "antigravity-cli").is_dir()),
+    ("Cursor", lambda: home(".cursor", "hooks.json"), "cursor", cursor_hooks, lambda: home(".cursor").is_dir()),
+)
+
+
+def resolve(path_of) -> Path:
+    # resolve(): a symlinked file (dotfiles repo) must stay a symlink.
+    return path_of().resolve()
+
+
+def load(path: Path, shape: str) -> dict:
     if not path.exists():
-        return {}
+        return {"version": 1} if shape == "cursor" else {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise SettingsError(f"cannot read {path}: {error}") from error
-    hooks = data.get("hooks", {}) if isinstance(data, dict) else None
-    if not isinstance(hooks, dict) or not all(isinstance(hooks.get(e, []), list) for e in EVENTS):
+    if not isinstance(data, dict):
         raise SettingsError(f"unexpected shape in {path}")
+    hooks = data.get("hooks", {})
+    valid = isinstance(hooks, dict) and all(isinstance(v, list) for v in hooks.values())
+    if shape == "named":
+        valid = isinstance(data.get(NAMED_SET, {}), dict)
+    if not valid:
+        raise SettingsError(f"unexpected shape in {path}")
+    if shape == "cursor" and data.get("version", 1) != 1:
+        raise SettingsError(f"{path} is not a version 1 Cursor hooks file")
     return data
 
 
-def entry(command: str, timeout: int, matcher: str | None = None) -> dict:
-    group = {"hooks": [{"type": "command", "command": f"{command} {MARKER}", "timeout": timeout}]}
-    return {"matcher": matcher, **group} if matcher else group
-
-
-def guard_copy() -> Path:
-    return Path.home() / ".yana-ai" / "hooks" / "global_install.py"
-
-
-def is_secret_path(raw: str) -> bool:
-    # Lower-cased: macOS file systems usually ignore case.
-    full = os.path.realpath(os.path.expanduser(raw)).lower()
-    name = os.path.basename(full)
-    if name.endswith(TEMPLATE_SUFFIXES):
+def is_ours(item: object) -> bool:
+    if not isinstance(item, dict):
         return False
-    return any(fnmatch(name, p) for p in SECRET_NAMES) or any(fnmatch(full, p) for p in SECRET_PATHS)
+    handlers = item.get("hooks") if isinstance(item.get("hooks"), list) else [item]
+    return any(isinstance(h, dict) and str(h.get("command", "")).endswith(MARKER) for h in handlers)
 
 
-def deny(reason: str) -> int:
-    output = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
-    sys.stdout.write(json.dumps({"hookSpecificOutput": output}) + "\n")
-    sys.stderr.write(reason + "\n")
-    return BLOCK_EXIT
-
-
-def guard_write() -> int:
-    try:
-        tool_input = json.load(sys.stdin)["tool_input"]
-        raw = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-        if "\0" in str(raw):
-            raise ValueError("null byte in path")
-        secret = bool(raw) and is_secret_path(str(raw))
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return deny("Blocked: the secret-file guard could not read this tool call.")
-    if secret and os.environ.get("YANA_SCOPE_OK") != "1":
-        return deny(f"Blocked: {raw} looks like a secret file. Set YANA_SCOPE_OK=1 yourself to allow it.")
-    return 0
-
-
-def secret_hook() -> dict:
-    python = shlex.quote(shutil.which("python3") or sys.executable)
-    script = shlex.quote(str(guard_copy()))
-    warning = "Yana: thieu bo chan file bi mat, file nay KHONG duoc bao ve."
-    command = f"if [ -f {script} ]; then exec {python} {script} guard-write; else echo '{warning}' >&2; exit 1; fi"
-    return entry(command, GUARD_TIMEOUT_SECS, "Write|Edit|MultiEdit|NotebookEdit")
-
-
-def wanted(runtime: str) -> dict:
-    rt = shlex.quote(runtime)
-    warning = "Yana: khong tim thay yana-rt, phien nay KHONG duoc bao ve."
-    guard = f"if [ -x {rt} ]; then exec {rt} guard destructive; else echo '{warning}' >&2; exit 1; fi"
-    on = json.dumps({"systemMessage": "Yana đang bật: chặn lệnh phá hoại và ghi file bí mật ở mọi thư mục."})
-    off = json.dumps({"systemMessage": "CẢNH BÁO: không tìm thấy yana-rt, Yana KHÔNG bảo vệ phiên này."})
-    notice = f"if [ -x {rt} ]; then echo {shlex.quote(on)}; else echo {shlex.quote(off)}; fi"
-    return {
-        "PreToolUse": [entry(guard, GUARD_TIMEOUT_SECS, "Bash|mcp__.*"), secret_hook()],
-        "SessionStart": [entry(notice, NOTICE_TIMEOUT_SECS)],
-    }
-
-
-def is_ours(group: object) -> bool:
-    hooks = group.get("hooks", []) if isinstance(group, dict) else []
-    return any(str(h.get("command", "")).endswith(MARKER) for h in hooks if isinstance(h, dict))
-
-
-def without_ours(data: dict) -> dict:
-    hooks = dict(data.get("hooks", {}))
-    for event in EVENTS:
-        kept = [g for g in hooks.get(event, []) if not is_ours(g)]
-        if kept:
+def without_ours(data: dict, shape: str) -> dict:
+    if shape == "named":
+        return {k: v for k, v in data.items() if k != NAMED_SET}
+    hooks = {}
+    for event, items in data.get("hooks", {}).items():
+        kept = [i for i in items if not is_ours(i)] if isinstance(items, list) else items
+        if kept != []:
             hooks[event] = kept
-        else:
-            hooks.pop(event, None)
     rest = {k: v for k, v in data.items() if k != "hooks"}
     return {**rest, "hooks": hooks} if hooks else rest
 
 
-def save(path: Path, data: dict) -> None:
-    if path.exists() and load(path) == data:
+def with_ours(data: dict, shape: str, wanted: dict) -> dict:
+    data = without_ours(data, shape)
+    if shape == "named":
+        return {**data, NAMED_SET: wanted}
+    hooks = dict(data.get("hooks", {}))
+    for event, items in wanted.items():
+        hooks[event] = [*hooks.get(event, []), *items]
+    return {**data, "hooks": hooks}
+
+
+def has_ours(data: dict, shape: str) -> bool:
+    if shape == "named":
+        return NAMED_SET in data
+    return any(is_ours(i) for items in data.get("hooks", {}).values() if isinstance(items, list) for i in items)
+
+
+def save(path: Path, shape: str, data: dict) -> None:
+    if path.exists() and load(path, shape) == data:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = DEFAULT_FILE_MODE
     if path.exists():
         mode = path.stat().st_mode & 0o777
-        stamp = time.strftime("%Y%m%dT%H%M%S")
-        shutil.copy2(path, path.with_name(f"{path.name}.yana-global-backup-{stamp}"))
+        shutil.copy2(path, path.with_name(f"{path.name}.yana-global-backup-{time.strftime('%Y%m%dT%H%M%S')}"))
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as handle:
         json.dump(data, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
@@ -144,53 +193,59 @@ def save(path: Path, data: dict) -> None:
     os.replace(handle.name, path)
 
 
-def install(path: Path) -> int:
+def present() -> list:
+    return [tool for tool in TOOLS if tool[4]()]
+
+
+def install() -> int:
     runtime = shutil.which("yana-rt")
     if not runtime:
         sys.stderr.write("yana-rt is not on PATH; nothing was changed.\n")
         return 1
-    data = without_ours(load(path))
-    hooks = dict(data.get("hooks", {}))
-    for event, groups in wanted(runtime).items():
-        hooks[event] = [*hooks.get(event, []), *groups]
+    # Read every file first, so one unreadable file leaves all of them untouched.
+    planned = []
+    for name, path_of, shape, hooks, _ in present():
+        path = resolve(path_of)
+        planned.append((name, path, shape, with_ours(load(path, shape), shape, hooks(runtime))))
     guard_copy().parent.mkdir(parents=True, exist_ok=True)
-    if Path(__file__).resolve() != guard_copy().resolve():
-        shutil.copyfile(__file__, guard_copy())
-    save(path, {**data, "hooks": hooks})
-    sys.stdout.write(f"Yana is on for every folder ({path}).\n")
+    shutil.copyfile(Path(__file__).with_name(SECRET_GUARD), guard_copy())
+    for name, path, shape, data in planned:
+        save(path, shape, data)
+        sys.stdout.write(f"{name}: Yana is on for every folder ({path}).\n")
     return 0
 
 
-def uninstall(path: Path) -> int:
-    if path.exists():
-        save(path, without_ours(load(path)))
+def uninstall() -> int:
+    existing = [(resolve(p), shape) for _, p, shape, _, _ in TOOLS if resolve(p).exists()]
+    cleaned = [(path, shape, without_ours(load(path, shape), shape)) for path, shape in existing]
+    for path, shape, data in cleaned:
+        save(path, shape, data)
     sys.stdout.write("Yana machine-wide hooks removed.\n")
     return 0
 
 
-def status(path: Path) -> int:
-    hooks = load(path).get("hooks", {})
-    on = all(any(is_ours(g) for g in hooks.get(event, [])) for event in EVENTS)
-    sys.stdout.write(f"machine-wide protection: {'on' if on else 'off'}\n")
-    return 0 if on else 1
+def status() -> int:
+    states = [(name, has_ours(load(resolve(p), shape), shape)) for name, p, shape, _, _ in present()]
+    for name, on in states:
+        sys.stdout.write(f"{name}: machine-wide protection {'on' if on else 'off'}\n")
+    if any(name == "Codex" and on for name, on in states):
+        sys.stdout.write("Codex runs a hook only after you trust it: open codex, type /hooks, press t.\n")
+    return 0 if all(on for _, on in states) else 1
 
 
-def refresh(path: Path) -> int:
+def refresh() -> int:
     """After an upgrade: update the hooks, but never turn them on by itself."""
-    hooks = load(path).get("hooks", {})
-    enabled = any(is_ours(g) for event in EVENTS for g in hooks.get(event, []))
-    return install(path) if enabled else 0
+    enabled = any(has_ours(load(resolve(p), shape), shape) for _, p, shape, _, _ in TOOLS if resolve(p).exists())
+    return install() if enabled else 0
 
 
 def main(argv: list[str]) -> int:
-    if argv == ["guard-write"]:
-        return guard_write()
     actions = {"install": install, "uninstall": uninstall, "status": status, "refresh": refresh}
     if len(argv) != 1 or argv[0] not in actions:
         sys.stderr.write("usage: global_install.py install|uninstall|status|refresh\n")
         return 2
     try:
-        return actions[argv[0]](settings_path())
+        return actions[argv[0]]()
     except (SettingsError, OSError) as error:
         sys.stderr.write(f"{error}\nNothing was changed.\n")
         return 1

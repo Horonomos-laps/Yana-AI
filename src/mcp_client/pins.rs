@@ -47,7 +47,7 @@ pub fn hash_definition(tool: &Value) -> String {
         }
     }
     let digest = Sha256::digest(canonical(&Value::Object(picked)).as_bytes());
-    format!("{digest:x}")
+    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

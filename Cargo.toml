@@ -107,7 +107,7 @@ ureq       = { version = "3", features = ["json"],   optional = true }
 # 0.0.5 (RUSTSEC-2026-0333: resource budgets not enforced on typed
 # deserialization, fixed in 0.0.53).
 noyalib    = { version = "0.0.64",                   optional = true }
-sha2       = { version = "0.10",                     optional = true }
+sha2       = { version = "0.11",                     optional = true }
 libc       = { version = "0.2",                      optional = true }
 url        = { version = "2",                        optional = true }
 # SQLite for the session database (WS4). Pinned exactly (rule 44) and with

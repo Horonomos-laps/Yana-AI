@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "yana-ai"
-version = "1.5.6"
+version = "1.5.7"
 description = "Audits your AI coding agent setup before it can damage your repo. Scan first. Guard later."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -64,6 +64,7 @@ packages = ["src/yana_ai"]
 "core/commands" = "yana_ai/core/commands"
 "core/config" = "yana_ai/core/config"
 "core/gates" = "yana_ai/core/gates"
+"core/global" = "yana_ai/core/global"
 "core/hooks" = "yana_ai/core/hooks"
 "core/knowledge" = "yana_ai/core/knowledge"
 "core/lib" = "yana_ai/core/lib"

@@ -81,6 +81,7 @@ CHECK_FILE_PY="$REPO_ROOT/core/scripts/check_file.py"
 TEMPLATE_PY="$REPO_ROOT/core/scripts/template_list.py"
 RULE_PY="$REPO_ROOT/core/scripts/rule_add.py"
 INSTALL_PY="$REPO_ROOT/core/scripts/install_project.py"
+GLOBAL_INSTALL_PY="$REPO_ROOT/core/scripts/global_install.py"
 GIAMTHI_SERVICE_PY="$REPO_ROOT/core/scripts/giamthi_service.py"
 BADGE_PY="$REPO_ROOT/core/scripts/badge_gen.py"
 WATCH_PY="$REPO_ROOT/core/scripts/watch.py"
@@ -324,6 +325,7 @@ Usage: yana-ai <command> [target] [flags]
 
 Start here:
   yana-ai install .       Set up Yana in this project (hooks and rules)
+  yana-ai install --global  Protect every folder (--status, --remove)
   yana-ai doctor .        Check that everything is wired
   yana-ai audit .         Scan this project for risky agent settings
   yana-ai chat            Talk to a model through Yana
@@ -674,7 +676,16 @@ case "$COMMAND" in
     esac
     ;;
   install)
-    python3 "$INSTALL_PY" "$@"
+    if [ "${1:-}" = "--global" ]; then
+      case "${2:-}" in
+        "")       python3 "$GLOBAL_INSTALL_PY" install ;;
+        --remove) python3 "$GLOBAL_INSTALL_PY" uninstall ;;
+        --status) python3 "$GLOBAL_INSTALL_PY" status ;;
+        *)        err "Unknown option: $2 (available: --remove, --status)"; exit 1 ;;
+      esac
+    else
+      python3 "$INSTALL_PY" "$@"
+    fi
     ;;
   giamthi)
     python3 "$GIAMTHI_SERVICE_PY" "$@"
@@ -692,6 +703,7 @@ case "$COMMAND" in
     ;;
   upgrade)
     python3 "$UPGRADE_PY" "$@"
+    python3 "$GLOBAL_INSTALL_PY" refresh
     ;;
   init)
     python3 "$INIT_WIZ_PY" "$@"

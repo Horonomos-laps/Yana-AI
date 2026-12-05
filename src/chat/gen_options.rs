@@ -51,8 +51,11 @@ pub fn active() -> GenerationOptions {
     ACTIVE.get().copied().unwrap_or_default()
 }
 
-/// The levels every effort-capable Claude model accepts (`xhigh` and `max` are not universal).
-const EFFORT_LEVELS: [&str; 3] = ["low", "medium", "high"];
+/// `xhigh` is not universal (see XHIGH_MODELS); `max` is not offered.
+const EFFORT_LEVELS: [&str; 4] = ["low", "medium", "high", "xhigh"];
+/// Model id prefixes that accept `xhigh`. Opus 4.5, Opus 4.6 and Sonnet 4.6 reject it.
+const XHIGH_MODELS: [&str; 6] =
+    ["claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-haiku-5", "claude-fable-5"];
 /// Claude model id prefixes that accept `output_config.effort`. Haiku 4.5 and Sonnet 4.5 reject it.
 const EFFORT_MODELS: [&str; 7] =
     ["claude-opus-4-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6"];
@@ -64,7 +67,7 @@ static EFFORT: OnceLock<&'static str> = OnceLock::new();
 pub fn parse_effort(value: Option<&str>) -> Result<Option<&'static str>, String> {
     let Some(value) = value.filter(|v| !v.is_empty()) else { return Ok(None) };
     EFFORT_LEVELS.iter().find(|level| **level == value).map(|level| Some(*level))
-        .ok_or_else(|| "effort must be low, medium or high".to_string())
+        .ok_or_else(|| "effort must be low, medium, high or xhigh".to_string())
 }
 
 pub fn set_active_effort(effort: Option<&'static str>) {
@@ -79,6 +82,10 @@ pub fn active_effort() -> Option<&'static str> {
 
 pub fn apply_anthropic_effort(body: &mut Value, model: &str, effort: Option<&str>) {
     let supported = EFFORT_MODELS.iter().chain(EFFORT_FAMILIES.iter()).any(|prefix| model.starts_with(prefix));
+    // A level the model does not take becomes the highest it does, so a saved choice never fails the turn.
+    let effort = effort.map(|level| {
+        if level == "xhigh" && !XHIGH_MODELS.iter().any(|prefix| model.starts_with(prefix)) { "high" } else { level }
+    });
     if let (Some(effort), true) = (effort, supported) {
         body["output_config"] = serde_json::json!({"effort": effort});
     }
@@ -197,6 +204,15 @@ mod tests {
         let mut body = json!({});
         apply_anthropic_effort(&mut body, "claude-opus-5-5", None);
         assert_eq!(body, json!({}));
+    }
+
+    #[test]
+    fn xhigh_falls_back_to_high_where_it_is_not_accepted() {
+        for (model, expected) in [("claude-opus-5-5", "xhigh"), ("claude-opus-4-7", "xhigh"), ("claude-sonnet-4-6", "high"), ("claude-opus-4-6", "high")] {
+            let mut body = json!({});
+            apply_anthropic_effort(&mut body, model, Some("xhigh"));
+            assert_eq!(body["output_config"]["effort"], json!(expected), "{model}");
+        }
     }
 
     #[test]

@@ -118,15 +118,22 @@ fn max_length_input_does_not_crash() {
 }
 
 #[test]
-fn refuses_symlink_directory_and_missing_path() {
+fn refuses_directory_and_missing_path() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(verify_output(dir.path(), expect(OutputKind::Png), None), Err(CapabilityError::NotAFile { .. })));
+    let missing = dir.path().join("nope.png");
+    assert!(matches!(verify_output(&missing, expect(OutputKind::Png), None), Err(CapabilityError::NotFound { .. })));
+}
+
+// Creating a symlink on Windows needs a privilege most accounts do not have, so this stays Unix-only.
+#[cfg(unix)]
+#[test]
+fn refuses_symlink() {
     let dir = tempfile::tempdir().unwrap();
     let real = put(&dir, "real.png", &png());
     let link = dir.path().join("link.png");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     assert!(matches!(verify_output(&link, expect(OutputKind::Png), None), Err(CapabilityError::NotAFile { .. })));
-    assert!(matches!(verify_output(dir.path(), expect(OutputKind::Png), None), Err(CapabilityError::NotAFile { .. })));
-    let missing = dir.path().join("nope.png");
-    assert!(matches!(verify_output(&missing, expect(OutputKind::Png), None), Err(CapabilityError::NotFound { .. })));
 }
 
 #[test]

@@ -57,7 +57,7 @@
   <tr>
     <td align="center" width="20%"><h3>46</h3><sub>subcommand runtime<br>trong một binary Rust</sub></td>
     <td align="center" width="20%"><h3>66</h3><sub>hook cho tool call<br>Pre, Post và Stop</sub></td>
-    <td align="center" width="20%"><h3>295</h3><sub>file lõi<br>được ghim bằng SHA-256</sub></td>
+    <td align="center" width="20%"><h3>296</h3><sub>file lõi<br>được ghim bằng SHA-256</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>agent chuyên biệt</sub></td>
     <td align="center" width="20%"><h3>2.036</h3><sub>skill kiến thức,<br>không cấp quyền</sub></td>
   </tr>
@@ -162,7 +162,7 @@ core/
 ├── skills/   # 2.036 skill
 ├── commands/ # 170 slash command của Claude Code
 └── config/
-    └── core-lock.json    # manifest SHA-256, ghim 295 file lõi
+    └── core-lock.json    # manifest SHA-256, ghim 296 file lõi
 ```
 
 ## Bên trong

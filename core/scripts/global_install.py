@@ -26,6 +26,7 @@ GUARD_TIMEOUT_SECS = 15
 NOTICE_TIMEOUT_SECS = 5
 DEFAULT_FILE_MODE = 0o600
 SECRET_GUARD = "global_secret_guard.py"
+CODE_MAP = "global_graph.py"
 RT_MISSING = "Yana: khong tim thay yana-rt, phien nay KHONG duoc bao ve."
 # Neutral on purpose: a model that reads "blocks destructive commands" tends to
 # refuse on its own, so the hook, not the model's guess, should do the blocking.
@@ -67,6 +68,12 @@ def notice_group(runtime: str, on: dict, off: dict) -> dict:
     return group(command, NOTICE_TIMEOUT_SECS)
 
 
+def code_map_group() -> dict:
+    python = shlex.quote(shutil.which("python3") or sys.executable)
+    script = shlex.quote(str(guard_copy().with_name(CODE_MAP)))
+    return group(f"if [ -f {script} ]; then exec {python} {script}; fi", GUARD_TIMEOUT_SECS)
+
+
 def secret_group() -> dict:
     python = shlex.quote(shutil.which("python3") or sys.executable)
     script = shlex.quote(str(guard_copy()))
@@ -82,14 +89,14 @@ def context(text: str) -> dict:
 def claude_hooks(runtime: str) -> dict:
     return {
         "PreToolUse": [group(guard_command(runtime, "claude"), GUARD_TIMEOUT_SECS, "Bash|mcp__.*"), secret_group()],
-        "SessionStart": [notice_group(runtime, {"systemMessage": ON_TEXT}, {"systemMessage": OFF_TEXT})],
+        "SessionStart": [notice_group(runtime, {"systemMessage": ON_TEXT}, {"systemMessage": OFF_TEXT}), code_map_group()],
     }
 
 
 def codex_hooks(runtime: str) -> dict:
     return {
         "PreToolUse": [group(guard_command(runtime, "codex"), GUARD_TIMEOUT_SECS, "Bash")],
-        "SessionStart": [notice_group(runtime, context(ON_TEXT), context(OFF_TEXT))],
+        "SessionStart": [notice_group(runtime, context(ON_TEXT), context(OFF_TEXT)), code_map_group()],
     }
 
 
@@ -211,6 +218,7 @@ def install() -> int:
         planned.append((name, path, shape, with_ours(load(path, shape), shape, hooks(runtime))))
     guard_copy().parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(Path(__file__).with_name(SECRET_GUARD), guard_copy())
+    shutil.copyfile(Path(__file__).with_name(CODE_MAP), guard_copy().with_name(CODE_MAP))
     for name, path, shape, data in planned:
         save(path, shape, data)
         sys.stdout.write(f"{name}: Yana is on for every folder ({path}).\n")

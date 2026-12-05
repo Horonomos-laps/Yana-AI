@@ -19,6 +19,10 @@ All notable changes to Yana AI release packs are documented here.
 - One short rule file, `core/global/YANA.md`, goes into each tool's
   instruction file as a marked block.
 - Codex runs a hook only after you trust it (`/hooks`, then `t`).
+- In Claude Code and Codex, a code map of the current git project is built in
+  the background at session start, under `~/.yana-ai/projects/`, when Graphify
+  is installed at `~/.yana-ai/tools/graphify`. No model is called and nothing
+  is written into the project. Tried in a real Claude Code session only.
 
 ## yana-rt (crates.io), yana-ai (PyPI) and product 1.5.6: the app's Auto mode works (2026-11-28)
 

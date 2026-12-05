@@ -1,7 +1,7 @@
 {
   "algo": "sha256",
-  "generated": "2026-12-03T13:48:54+00:00",
-  "count": 295,
+  "generated": "2026-12-05T00:59:44+00:00",
+  "count": 296,
   "files": {
     "core/gates/anti-graffiti-guard.js": "09c6422e923ef6aa7f35381e73b98775788d872b68f15902102b9e2756aec40f",
     "core/gates/claim-audit.js": "6b7860085e1551d711e963b75d0f7150336792eba63e86bf3b90354b140282fc",
@@ -196,7 +196,8 @@
     "core/scripts/generate-wiki.sh": "ea8067fc3faa71398d7c7966f1a8b4cc2cf9337ebfdd30327a94dd17ad42a078",
     "core/scripts/giamthi-watch.sh": "dc1f548016573836149b9514838813f15d8811fae30bb2498cbd456d18e3b72a",
     "core/scripts/giamthi_service.py": "e8d50cab3cf78e0d71416e4bf8545f6ec888cad21ee3c0f7caef1cd574ed73c7",
-    "core/scripts/global_install.py": "fffa5db2da56299be694c7d3a574118273c64a372f7bb52d03618bde43a9220f",
+    "core/scripts/global_graph.py": "74004dc075f1b542a76d0009180941271dcc24a8aa44fc9a04499a10d71b445e",
+    "core/scripts/global_install.py": "43560d6e375f4f76db5f9a28736fbba0e81d0070c062e2f4e342c051ab2981bd",
     "core/scripts/global_rules.py": "f5698a950951898ff6f90fea844a47bdfed0401fddbf90a2ea6bfd1f50e21a6e",
     "core/scripts/global_secret_guard.py": "3b77c1ad962b3bc700c2d64d2374bd7acf2c67f99cb0d48035bb8c4bcecd004f",
     "core/scripts/graph_builder.py": "ff35f2661aeab5bb60cd88acc932e728efe1811fd8afacc8838a5d82818710c0",

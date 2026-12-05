@@ -206,6 +206,7 @@ fn build_request_body(
         "messages": built_messages,
     });
     super::gen_options::apply_anthropic(&mut body, super::gen_options::active());
+    super::gen_options::apply_anthropic_effort(&mut body, model, super::gen_options::active_effort());
     if let Some(sys) = system {
         body["system"] = if cache {
             serde_json::json!([{"type": "text", "text": sys, "cache_control": cache_marker()}])

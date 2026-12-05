@@ -4,8 +4,8 @@
 //! provider request builders read. That keeps the `ChatProvider` trait (about twenty implementors) unchanged. The
 //! interactive terminal never sets the slot, so its requests are byte-for-byte what they were.
 //!
-//! Reasoning effort is deliberately not here: whether and how a model accepts it differs per provider and model, and
-//! sending it to one that does not is an API error. It stays "not available yet" until it can be checked per model.
+//! Reasoning effort is only sent to Anthropic models known to accept it (`output_config.effort`); sending it to one
+//! that does not is an API error. Other providers stay "not available yet" until checked per model.
 
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -49,6 +49,39 @@ pub fn set_active(options: GenerationOptions) {
 
 pub fn active() -> GenerationOptions {
     ACTIVE.get().copied().unwrap_or_default()
+}
+
+/// The levels every effort-capable Claude model accepts (`xhigh` and `max` are not universal).
+const EFFORT_LEVELS: [&str; 3] = ["low", "medium", "high"];
+/// Claude model id prefixes that accept `output_config.effort`. Haiku 4.5 and Sonnet 4.5 reject it.
+const EFFORT_MODELS: [&str; 7] =
+    ["claude-opus-4-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6"];
+const EFFORT_FAMILIES: [&str; 2] = ["claude-haiku-5", "claude-fable-5"];
+
+static EFFORT: OnceLock<&'static str> = OnceLock::new();
+
+/// Omitted or empty means "the model's default". Anything else must be a known level.
+pub fn parse_effort(value: Option<&str>) -> Result<Option<&'static str>, String> {
+    let Some(value) = value.filter(|v| !v.is_empty()) else { return Ok(None) };
+    EFFORT_LEVELS.iter().find(|level| **level == value).map(|level| Some(*level))
+        .ok_or_else(|| "effort must be low, medium or high".to_string())
+}
+
+pub fn set_active_effort(effort: Option<&'static str>) {
+    if let Some(effort) = effort {
+        let _ = EFFORT.set(effort);
+    }
+}
+
+pub fn active_effort() -> Option<&'static str> {
+    EFFORT.get().copied()
+}
+
+pub fn apply_anthropic_effort(body: &mut Value, model: &str, effort: Option<&str>) {
+    let supported = EFFORT_MODELS.iter().chain(EFFORT_FAMILIES.iter()).any(|prefix| model.starts_with(prefix));
+    if let (Some(effort), true) = (effort, supported) {
+        body["output_config"] = serde_json::json!({"effort": effort});
+    }
 }
 
 /// Round to 2 decimals so the request body stays readable and the f64 to JSON conversion is stable.
@@ -147,6 +180,34 @@ mod tests {
         }
         assert!(GenerationOptions::parse(Some(1), Some(0.0)).is_ok());
         assert!(GenerationOptions::parse(Some(32_000), Some(2.0)).is_ok());
+    }
+
+    #[test]
+    fn effort_reaches_only_models_that_accept_it() {
+        for model in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-4-6", "claude-haiku-5-5", "claude-fable-5-2"] {
+            let mut body = json!({});
+            apply_anthropic_effort(&mut body, model, Some("high"));
+            assert_eq!(body, json!({"output_config": {"effort": "high"}}), "{model}");
+        }
+        for model in ["claude-haiku-4-5", "claude-sonnet-4-5", "claude-3-opus", ""] {
+            let mut body = json!({});
+            apply_anthropic_effort(&mut body, model, Some("high"));
+            assert_eq!(body, json!({}), "{model}");
+        }
+        let mut body = json!({});
+        apply_anthropic_effort(&mut body, "claude-opus-5-5", None);
+        assert_eq!(body, json!({}));
+    }
+
+    #[test]
+    fn effort_levels_are_checked() {
+        assert_eq!(parse_effort(None), Ok(None));
+        assert_eq!(parse_effort(Some("")), Ok(None));
+        assert_eq!(parse_effort(Some("low")), Ok(Some("low")));
+        for bad in ["max", "HIGH", " high", "high\0"] {
+            assert!(parse_effort(Some(bad)).is_err(), "{bad:?}");
+        }
+        assert!(parse_effort(Some(&"a".repeat(65_536))).is_err());
     }
 
     #[test]

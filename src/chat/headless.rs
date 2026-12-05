@@ -85,6 +85,9 @@ struct HeadlessTurnInput {
     /// Sampling temperature (0 to 2; Anthropic caps it at 1). Omitted: the provider's default.
     #[serde(default)]
     temperature: Option<f64>,
+    /// Reasoning effort: "low", "medium" or "high". Only sent to Claude models that accept it.
+    #[serde(default)]
+    effort: Option<String>,
     /// The caller's lease subject, e.g. "agent:yana-app" (Capability Lease, Milestone "Authority
     /// Depth" P0). It grants nothing by itself: it only lets `YanaAuthorityChain` look for a lease that
     /// a human granted to this subject with `yana-rt lease grant`. Without a matching, unexpired,
@@ -208,6 +211,10 @@ pub(super) fn dispatch(provider_name: String, model: Option<String>) -> Result<(
     );
     let mut context = TurnContext::new(session.clone(), TurnOrigin::Desktop, true);
     context.agent_id = validate_agent_id(input.agent_id.as_deref())?;
+    // Checked before the mode so a caller can ask whether this build knows `effort` without running a turn.
+    super::gen_options::set_active_effort(
+        super::gen_options::parse_effort(input.effort.as_deref()).map_err(anyhow::Error::msg)?,
+    );
     let plan_mode = parse_mode(input.mode.as_deref())?;
     super::gen_options::set_active(
         super::gen_options::GenerationOptions::parse(input.max_tokens, input.temperature).map_err(anyhow::Error::msg)?,

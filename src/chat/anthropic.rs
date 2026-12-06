@@ -5,6 +5,7 @@
 //! implementation rather than being forced into the OpenAI-compat shape.
 
 use super::provider::{read_sse_stream, ChatMessage, ChatProvider, ChatUsage, Role};
+use crate::model::provider::RateLimit;
 use crate::model::provider_error::{http_failure, transport_failure};
 use super::tool_types::{StreamOutcome, ToolCallAccumulator, ToolSpec};
 use anyhow::{Context, Result};
@@ -68,7 +69,10 @@ impl ChatProvider for AnthropicProvider {
             return Err(http_failure("anthropic", model, &mut resp));
         }
 
-        let mut usage = ChatUsage::default();
+        let mut usage = ChatUsage {
+            rate_limit: rate_limit_from(|name| resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string)),
+            ..ChatUsage::default()
+        };
         let mut accumulator = ToolCallAccumulator::new();
         let mut is_tool_call = false;
         let reader = resp.into_body().into_reader();
@@ -169,7 +173,23 @@ fn usage_from_message_start(usage: &serde_json::Value) -> ChatUsage {
         output_tokens: 0,
         cache_read_tokens: count("cache_read_input_tokens"),
         cache_write_tokens: count("cache_creation_input_tokens"),
+        rate_limit: None,
     }
+}
+
+/// Remaining per-minute rate limits from the response headers
+/// (`anthropic-ratelimit-requests-*` and `anthropic-ratelimit-tokens-*`).
+/// `None` when none of them is present, so a provider or proxy that does not
+/// send them leaves the field out instead of showing zeros.
+fn rate_limit_from(header: impl Fn(&str) -> Option<String>) -> Option<RateLimit> {
+    let number = |name: &str| header(name).and_then(|v| v.trim().parse::<u64>().ok());
+    let limit = RateLimit {
+        requests_limit: number("anthropic-ratelimit-requests-limit").unwrap_or(0),
+        requests_remaining: number("anthropic-ratelimit-requests-remaining").unwrap_or(0),
+        tokens_limit: number("anthropic-ratelimit-tokens-limit").unwrap_or(0),
+        tokens_remaining: number("anthropic-ratelimit-tokens-remaining").unwrap_or(0),
+    };
+    (limit != RateLimit::default()).then_some(limit)
 }
 
 /// Operator kill switch for prompt caching (WS1 P4). On by default. Set
@@ -422,6 +442,30 @@ mod tests {
         let body = build_request_body("m", None, &[], &[], true);
         assert!(body.get("system").is_none());
         assert_eq!(body["messages"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn rate_limit_is_read_from_the_headers() {
+        let headers = std::collections::HashMap::from([
+            ("anthropic-ratelimit-requests-limit", "50"),
+            ("anthropic-ratelimit-requests-remaining", "49"),
+            ("anthropic-ratelimit-tokens-limit", "40000"),
+            ("anthropic-ratelimit-tokens-remaining", " 39500 "),
+        ]);
+        let found = rate_limit_from(|name| headers.get(name).map(|v| v.to_string())).unwrap();
+        assert_eq!(
+            found,
+            RateLimit { requests_limit: 50, requests_remaining: 49, tokens_limit: 40_000, tokens_remaining: 39_500 }
+        );
+    }
+
+    #[test]
+    fn rate_limit_is_absent_when_no_header_is_sent_or_values_are_junk() {
+        assert_eq!(rate_limit_from(|_| None), None);
+        assert_eq!(rate_limit_from(|_| Some("not a number".to_string())), None);
+        assert_eq!(rate_limit_from(|_| Some("-5".to_string())), None);
+        let only_requests = rate_limit_from(|name| (name == "anthropic-ratelimit-requests-remaining").then(|| "3".to_string())).unwrap();
+        assert_eq!((only_requests.requests_remaining, only_requests.tokens_remaining), (3, 0));
     }
 
     #[test]

@@ -740,6 +740,12 @@ fn write_event_with(output: &mut impl Write, event: RuntimeEvent, context: &mut 
             "output_tokens": usage.output_tokens,
             "cache_read_tokens": usage.cache_read_tokens,
             "cache_write_tokens": usage.cache_write_tokens,
+            "rate_limit": usage.rate_limit.map(|limit| json!({
+                "requests_limit": limit.requests_limit,
+                "requests_remaining": limit.requests_remaining,
+                "tokens_limit": limit.tokens_limit,
+                "tokens_remaining": limit.tokens_remaining,
+            })),
         })),
         RuntimeEvent::AuthorityDenied { authority, reason } => Some(json!({
             "type": "authority_denied",
@@ -1165,6 +1171,12 @@ mod tests {
                 output_tokens: 7,
                 cache_read_tokens: 300,
                 cache_write_tokens: 40,
+                rate_limit: Some(crate::model::provider::RateLimit {
+                    requests_limit: 50,
+                    requests_remaining: 49,
+                    tokens_limit: 40_000,
+                    tokens_remaining: 39_000,
+                }),
             }),
         )
         .unwrap();
@@ -1181,6 +1193,8 @@ mod tests {
         assert_eq!(parsed[1]["output_tokens"], 7);
         assert_eq!(parsed[1]["cache_read_tokens"], 300);
         assert_eq!(parsed[1]["cache_write_tokens"], 40);
+        assert_eq!(parsed[1]["rate_limit"]["requests_remaining"], 49);
+        assert_eq!(parsed[1]["rate_limit"]["tokens_limit"], 40_000);
     }
 
     #[test]

@@ -162,6 +162,17 @@ impl ChatMessage {
     }
 }
 
+/// What the provider says is left of its per-minute rate limits, read from
+/// response headers. A field is 0 when the provider did not send it. This is
+/// the API rate limit, not a subscription quota (5-hour or weekly windows).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RateLimit {
+    pub requests_limit: u64,
+    pub requests_remaining: u64,
+    pub tokens_limit: u64,
+    pub tokens_remaining: u64,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ChatUsage {
     pub input_tokens: u64,
@@ -171,6 +182,8 @@ pub struct ChatUsage {
     pub cache_read_tokens: u64,
     /// Prompt tokens written to the provider's cache on this call.
     pub cache_write_tokens: u64,
+    /// Remaining rate limit after this call, when the provider reports it.
+    pub rate_limit: Option<RateLimit>,
 }
 
 impl ChatUsage {
@@ -192,6 +205,9 @@ impl ChatUsage {
         }
         if other.cache_write_tokens > 0 {
             self.cache_write_tokens = other.cache_write_tokens;
+        }
+        if other.rate_limit.is_some() {
+            self.rate_limit = other.rate_limit;
         }
     }
 }

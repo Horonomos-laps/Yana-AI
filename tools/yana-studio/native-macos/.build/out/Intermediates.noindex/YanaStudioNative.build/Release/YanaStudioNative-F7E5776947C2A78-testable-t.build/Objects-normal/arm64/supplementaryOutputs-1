@@ -1,0 +1,12 @@
+{
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/DesignTokenScanner.swift" : {
+    "abi-baseline-json" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative.abi.json",
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary.dia",
+    "objc-header" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-Swift.h",
+    "swiftdoc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative.swiftdoc",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative.swiftmodule",
+    "swiftsourceinfo" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative.swiftsourceinfo"
+  }
+}

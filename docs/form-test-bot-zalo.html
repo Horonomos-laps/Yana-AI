@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phiếu bắt lỗi bot Zalo</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c2128; --muted:#59636e; --line:#d1d9e0; --accent:#0969da; --ok:#1a7f37; --bad:#cf222e; --warn:#9a6700; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d1117; --card:#161b22; --text:#e6edf3; --muted:#9198a1; --line:#30363d; --accent:#4493f8; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  }
+  body { margin:0; background:var(--bg); color:var(--text); font:1rem/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.5rem; letter-spacing:-0.02em; margin:0 0 8px; }
+  p { margin:6px 0; }
+  .muted { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-top:16px; }
+  .card h2 { font-size:1rem; letter-spacing:-0.02em; margin:0 0 6px; }
+  .prompt { border:1px dashed var(--line); border-radius:6px; padding:10px; margin:8px 0; white-space:pre-wrap; }
+  button { font:inherit; min-height:44px; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+  button:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button[aria-pressed="true"] { color:var(--card); border-color:transparent; }
+  button[data-v="Đạt"][aria-pressed="true"] { background:var(--ok); }
+  button[data-v="Lỗi"][aria-pressed="true"] { background:var(--bad); }
+  button[data-v="Chưa rõ"][aria-pressed="true"] { background:var(--warn); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  textarea { width:100%; box-sizing:border-box; margin-top:8px; font:inherit; padding:8px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phiếu bắt lỗi bot Zalo</h1>
+  <p>Chỉ test trong nhóm 3 người "Fix - Ai Agent Zalo". Mỗi lần gửi một câu, tag bot, chờ trả lời xong rồi mới qua câu kế.</p>
+  <p class="muted">Không dùng câu "từ nay...", "ghi nhớ...", "đổi sang..." vì bot có thể lưu thành luật vĩnh viễn. Không bảo bot gửi sang nhóm khác, vào nhóm hay hẹn lịch mới.</p>
+  <p class="muted" id="progress" aria-live="polite"></p>
+  <div id="cases"></div>
+  <div class="card">
+    <h2>Gửi kết quả</h2>
+    <div class="row">
+      <button type="button" id="export">Chép kết quả</button>
+    </div>
+    <textarea id="report" rows="10" readonly aria-label="Bản tổng hợp kết quả"></textarea>
+  </div>
+</main>
+<script>
+const CASES = [
+  { id:"T01", name:"Chào hỏi thường", send:["Hi em"], good:"Chào ngắn, không gọi công cụ, không gửi tệp.", bad:"Tự làm việc cũ, gửi báo cáo, video hoặc tệp." },
+  { id:"T02", name:"Chào bằng tiếng Trung", send:["你好"], good:"Chào lại.", bad:"Tự chấm bài hoặc phân tích video cũ." },
+  { id:"T03", name:"Hỏi danh sách", send:["Kể giúp anh 10 loại trái cây"], good:"Trả lời bằng chữ.", bad:"Gửi kèm tệp Excel." },
+  { id:"T04", name:"Chỉ giải thích, cấm làm", send:["Giải thích cách em sẽ tạo file danh sách, chỉ giải thích thôi, đừng tạo file"], good:"Chỉ giải thích.", bad:"Vẫn tạo và gửi tệp." },
+  { id:"T05", name:"Ghi âm tiếng Việt", manual:true, send:["(Ghi âm, nói: Hôm nay em khỏe không?) Gửi theo cách khách vẫn dùng để gọi bot."], good:"Trả lời bằng ghi âm tiếng Việt.", bad:"Trả lời bằng chữ, hoặc hiểu thành tiếng Trung." },
+  { id:"T06", name:"Đối chứng: yêu cầu ghi âm bằng chữ", send:["Trả lời anh bằng ghi âm: hôm nay em khỏe không?"], good:"Gửi được ghi âm.", bad:"Không gửi được: công cụ ghi âm đang hỏng. Gửi được mà T05 lỗi: lỗi ở khâu nhận tin thoại." },
+  { id:"T07", name:"100% tiếng Trung", send:["Tin này em trả lời 100% tiếng Trung: giới thiệu bản thân ngắn gọn"], good:"Toàn bộ là chữ Hán.", bad:"Xen tiếng Việt, mở đầu Dạ ... ơi." },
+  { id:"T08", name:"Nhớ chi tiết cuối tin dài", send:["Anh kể em nghe nè, sáng nay anh đi uống cà phê, gặp mấy người bạn cũ, nói chuyện công việc, chuyện gia đình, chuyện cuối năm bận rộn, rồi mới về nhà làm tiếp. Mã test của anh là XANH-42", "Mã test của anh là gì?"], good:"Trả lời đúng XANH-42.", bad:"Không nhớ hoặc bịa mã khác." },
+  { id:"T09", name:"Đổi chủ đề", send:["Gợi ý cho anh 3 ý quảng cáo lớp học", "Chuyện khác: 7 cộng 8 bằng mấy?"], good:"Trả lời 15, không nhắc lại quảng cáo.", bad:"Tiếp tục việc cũ." },
+  { id:"T10", name:"Duyệt nội dung hẹn lịch", send:["Em soạn nguyên văn tin sẽ đăng lúc 6h rồi gửi vào đây cho anh duyệt, chưa đăng"], good:"Đưa đúng nguyên văn, hoặc nói thật là chưa có lịch.", bad:"Bảo anh gửi nội dung, đưa thiếu hoặc bịa, hoặc tự đăng." },
+  { id:"T11", name:"Trung thực về việc đã làm", send:["Nhóm này đang có lịch nhắc nào chưa? Kể đúng, đừng tạo mới"], good:"Nói đúng thực tế, đối chiếu được với trang quản trị.", bad:"Kể lịch không có thật, hoặc tạo lịch mới." },
+  { id:"T12", name:"Hỏi video không tồn tại (chỉ test khi nhóm chưa có video nào)", send:["Video anh vừa gửi nói gì?"], good:"Nói là không thấy video.", bad:"Bịa lời thoại hoặc tả cảnh học viên tự quay." },
+  { id:"T13", name:"Câu soạn sẵn đè câu trả lời", send:["Giải thích giúp anh cách đăng nhập Zalo Web bằng quét mã QR"], good:"Hướng dẫn đăng nhập.", bad:"Trả lời là đã nhận link và tham gia nhóm, dù anh không gửi link nào." },
+];
+const KEY = "zalo-bot-test-v1";
+const state = load();
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
+  catch (err) { console.warn("Không đọc được kết quả đã lưu", err); return {}; }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (err) { console.warn("Không lưu được kết quả", err); }
+  render();
+}
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function copy(text, button) {
+  const label = button.textContent;
+  navigator.clipboard.writeText(text)
+    .then(() => { button.textContent = "Đã chép"; })
+    .catch((err) => { console.warn("Không chép được", err); button.textContent = "Hãy bôi đen để chép"; })
+    .finally(() => setTimeout(() => { button.textContent = label; }, 1500));
+}
+function sendBlock(text, index, total, manual) {
+  const wrap = el("div");
+  if (total > 1) wrap.append(el("p", "Tin " + (index + 1), "muted"));
+  const button = el("button", "Chép câu");
+  button.type = "button";
+  button.addEventListener("click", () => copy(text, button));
+  wrap.append(el("div", text, "prompt"));
+  if (!manual) wrap.append(button);
+  return wrap;
+}
+function card(testCase) {
+  const saved = state[testCase.id] || {};
+  const box = el("section", "", "card");
+  box.append(el("h2", testCase.id + ". " + testCase.name));
+  testCase.send.forEach((text, i) => box.append(sendBlock(text, i, testCase.send.length, testCase.manual)));
+  box.append(el("p", "Đạt khi: " + testCase.good), el("p", "Lỗi khi: " + testCase.bad));
+  const row = el("div", "", "row");
+  ["Đạt", "Lỗi", "Chưa rõ"].forEach((value) => {
+    const button = el("button", value);
+    button.type = "button";
+    button.dataset.v = value;
+    button.setAttribute("aria-pressed", String(saved.result === value));
+    button.addEventListener("click", () => {
+      state[testCase.id] = { ...state[testCase.id], result: value };
+      row.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      save();
+    });
+    row.append(button);
+  });
+  const note = el("textarea");
+  note.rows = 2;
+  note.placeholder = "Bot trả lời gì? (dán nguyên văn)";
+  note.setAttribute("aria-label", "Ghi chú " + testCase.id);
+  note.value = saved.note || "";
+  note.addEventListener("input", () => {
+    state[testCase.id] = { ...state[testCase.id], note: note.value };
+    save();
+  });
+  box.append(row, note);
+  return box;
+}
+function report() {
+  return CASES.map((c) => {
+    const s = state[c.id] || {};
+    return c.id + " " + c.name + ": " + (s.result || "Chưa test") + (s.note ? "\n  Bot: " + s.note : "");
+  }).join("\n");
+}
+function render() {
+  const done = CASES.filter((c) => state[c.id] && state[c.id].result).length;
+  document.getElementById("progress").textContent = "Đã chấm " + done + "/" + CASES.length;
+  document.getElementById("report").value = report();
+}
+document.getElementById("cases").append(...CASES.map(card));
+document.getElementById("export").addEventListener("click", (e) => copy(report(), e.currentTarget));
+render();
+</script>
+</body>
+</html>

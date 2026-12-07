@@ -1,0 +1,6 @@
+Target dependency graph (3 targets)
+Target 'AllExcludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'YanaStudioNative-product' in project 'YanaStudioNative'
+➜ Explicit dependency on target 'YanaStudioNative' in project 'YanaStudioNative'
+Target 'YanaStudioNative' in project 'YanaStudioNative' (no dependencies)
+Target 'YanaStudioNative-product' in project 'YanaStudioNative' (no dependencies)

@@ -90,6 +90,7 @@ Antigravity。全部命令见 [COMMANDS.md](COMMANDS.md)。Yana 不发布到 npm
 **想用应用？** macOS 版 Yana 与 Yana Studio 在同一个下载包中，可从
 [Yana-studio 发布页](https://github.com/Horonomos-laps/Yana-studio/releases/latest) 或
 [yana.horonomos.com](https://yana.horonomos.com) 获取。需要 Apple Silicon 上的 macOS 14 或更高版本。
+应用目前没有 Windows 或 Linux 版本；这两个系统只发布了 `yana-rt` 运行时。
 
 <!-- IMAGE: Yana Studio 在审批下运行 agent -->
 

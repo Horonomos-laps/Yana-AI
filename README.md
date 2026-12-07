@@ -92,6 +92,7 @@ to npm, see [VERSIONING.md](VERSIONING.md).
 **Prefer an app?** Yana for macOS and Yana Studio come in one download from the
 [Yana-studio releases](https://github.com/Horonomos-laps/Yana-studio/releases/latest) or
 from [yana.horonomos.com](https://yana.horonomos.com). They need macOS 14 or later on Apple Silicon.
+There is no Windows or Linux build of the apps yet; only the `yana-rt` runtime is released for those systems.
 
 <!-- IMAGE: Yana Studio running an agent under approval -->
 

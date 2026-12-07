@@ -92,6 +92,7 @@ Cursor, Antigravity. 전체 명령은 [COMMANDS.md](COMMANDS.md)에 있습니다
 [Yana-studio 릴리스](https://github.com/Horonomos-laps/Yana-studio/releases/latest) 또는
 [yana.horonomos.com](https://yana.horonomos.com)에서 한 번에 받을 수 있습니다. Apple Silicon의
 macOS 14 이상이 필요합니다.
+앱의 Windows 및 Linux 빌드는 아직 없으며, 해당 운영체제에는 `yana-rt` 런타임만 배포됩니다.
 
 <!-- IMAGE: 승인 절차와 함께 에이전트를 실행하는 Yana Studio -->
 

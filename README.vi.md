@@ -91,6 +91,7 @@ lên npm, xem [VERSIONING.md](VERSIONING.md).
 **Muốn dùng app?** Yana cho macOS và Yana Studio nằm chung một gói tải ở
 [trang phát hành Yana-studio](https://github.com/Horonomos-laps/Yana-studio/releases/latest) hoặc
 [yana.horonomos.com](https://yana.horonomos.com). Cần macOS 14 trở lên trên Apple Silicon.
+Chưa có bản Windows hoặc Linux của các app; chỉ có runtime `yana-rt` được phát hành cho hai hệ điều hành đó.
 
 <!-- IMAGE: Yana Studio đang chạy agent có phê duyệt -->
 

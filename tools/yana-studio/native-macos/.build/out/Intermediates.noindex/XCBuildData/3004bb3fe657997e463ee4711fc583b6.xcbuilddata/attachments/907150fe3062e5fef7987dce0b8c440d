@@ -1,0 +1,89 @@
+{
+  "" : {
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary.dia",
+    "emit-module-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary-emit-module.d",
+    "emit-module-diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary-emit-module.dia",
+    "pch" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary-Bridging-header.pch",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNative-F7E5776947C2A78-testable-primary.swiftdeps"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/DesignTokenScanner.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/DesignTokenScanner~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/GoogleOAuth.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/GoogleOAuth~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/KeychainStore.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/KeychainStore~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/LocalAccount.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/LocalAccount~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/StudioStore.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioStore~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/StudioViews.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/StudioViews~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/SyntaxTextEditor.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/SyntaxTextEditor~partial.swiftmodule"
+  },
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/YanaStudioNativeApp.swift" : {
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.dia",
+    "index-unit-output-path" : "/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.o",
+    "llvm-bc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.bc",
+    "object" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.o",
+    "swift-dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp.swiftdeps",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Debug/YanaStudioNative-F7E5776947C2A78-testable-t.build/Objects-normal/arm64/YanaStudioNativeApp~partial.swiftmodule"
+  }
+}

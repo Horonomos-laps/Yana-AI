@@ -1,0 +1,11 @@
+Target dependency graph (4 targets)
+Target 'AllIncludingTests' in project 'Aggregate'
+➜ Explicit dependency on target 'YanaStudioNativeTests-product' in project 'YanaStudioNative'
+➜ Dependency on target 'YanaStudioNativeTests-product' in project 'YanaStudioNative' via transitive dependency through 'YanaStudioNativeTests-test-runner'
+➜ Explicit dependency on target 'YanaStudioNative-product' in project 'YanaStudioNative'
+➜ Explicit dependency on target 'YanaStudioNative' in project 'YanaStudioNative'
+Target 'YanaStudioNativeTests-product' in project 'YanaStudioNative'
+➜ Explicit dependency on target 'YanaStudioNative-product' in project 'YanaStudioNative'
+➜ Explicit dependency on target 'YanaStudioNative' in project 'YanaStudioNative'
+Target 'YanaStudioNative' in project 'YanaStudioNative' (no dependencies)
+Target 'YanaStudioNative-product' in project 'YanaStudioNative' (no dependencies)

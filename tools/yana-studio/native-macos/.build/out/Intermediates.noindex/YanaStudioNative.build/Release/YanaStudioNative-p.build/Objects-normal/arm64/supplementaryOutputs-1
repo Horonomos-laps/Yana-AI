@@ -1,0 +1,11 @@
+{
+  "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/Sources/YanaStudioNative/DesignTokenScanner.swift" : {
+    "abi-baseline-json" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative.abi.json",
+    "const-values" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative-primary.swiftconstvalues",
+    "dependencies" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative-primary.d",
+    "diagnostics" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative-primary.dia",
+    "swiftdoc" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative.swiftdoc",
+    "swiftmodule" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative.swiftmodule",
+    "swiftsourceinfo" : "/Users/vutam/Desktop/Yana-AI/tools/yana-studio/native-macos/.build/out/Intermediates.noindex/YanaStudioNative.build/Release/YanaStudioNative-p.build/Objects-normal/arm64/YanaStudioNative.swiftsourceinfo"
+  }
+}

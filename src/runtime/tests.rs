@@ -231,10 +231,12 @@ fn execution_receipt_is_recorded_and_correlates_with_the_authority_decision() {
     let authority_receipts = crate::runtime::receipt::read_receipts(root.path());
     let execution_receipts = crate::runtime::receipt::read_execution_receipts(root.path());
     assert_eq!(authority_receipts.len(), 1, "one capability decision was made");
-    assert_eq!(execution_receipts.len(), 1, "one capability was actually invoked");
+    assert_eq!(execution_receipts.len(), 2, "a start record, then a completion");
+    assert_eq!(execution_receipts[0].outcome, crate::runtime::receipt::ExecutionOutcome::Started);
+    assert_eq!(execution_receipts[0].invocation_id, execution_receipts[1].invocation_id);
 
     let authority_decision_id = &authority_receipts[0].decision_id;
-    let execution = &execution_receipts[0];
+    let execution = &execution_receipts[1];
     assert_eq!(
         execution.authority_decision_id.as_ref(),
         Some(authority_decision_id),
@@ -281,19 +283,15 @@ fn allow_is_denied_when_the_authority_receipt_cannot_be_recorded() {
     assert!(result.output.contains("receipt could not be recorded"), "{}", result.output);
 }
 
-/// The tool already ran by the time its execution receipt is written, so the
-/// turn stops with an error instead of carrying on with an unrecorded action.
+/// No signed start record, no run: the tool must not execute.
 #[test]
-fn turn_stops_when_the_execution_receipt_cannot_be_recorded() {
+fn tool_does_not_run_when_its_start_record_cannot_be_recorded() {
     let root = tempfile::tempdir().unwrap();
     block_receipt_log(root.path(), "execution-receipts.jsonl");
     let executor_calls = Arc::new(AtomicUsize::new(0));
     let provider_calls = Arc::new(AtomicUsize::new(0));
     let turn = engine(
-        [
-            MockResponse::Tool(call("read_file")),
-            MockResponse::Text(vec!["must not be reached"]),
-        ],
+        [MockResponse::Tool(call("read_file")), MockResponse::Text(vec!["must not be reached"])],
         Arc::clone(&provider_calls),
         Arc::clone(&executor_calls),
     );
@@ -302,7 +300,48 @@ fn turn_stops_when_the_execution_receipt_cannot_be_recorded() {
         .run(request(root.path()), &CancellationToken::default(), &mut |_| {})
         .unwrap_err();
 
-    assert!(matches!(error, TurnError::ReceiptFailed { .. }), "{error}");
+    assert!(matches!(error, TurnError::ReceiptFailed { tool_ran: false, .. }), "{error}");
+    assert_eq!(executor_calls.load(Ordering::SeqCst), 0, "the tool must not run");
+    assert_eq!(provider_calls.load(Ordering::SeqCst), 1, "no second provider round");
+}
+
+/// Breaks the execution log while the tool runs, so only the completion write fails.
+struct LogBreakingExecutor {
+    root: std::path::PathBuf,
+    calls: Arc<AtomicUsize>,
+}
+
+impl ToolExecutor for LogBreakingExecutor {
+    fn execute(&self, _context: &TurnContext, call: &ToolCall) -> ToolResultRecord {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let log = self.root.join(".yana-ai").join("execution-receipts.jsonl");
+        std::fs::remove_file(&log).unwrap();
+        std::fs::create_dir(&log).unwrap();
+        ToolResultRecord { call_id: call.id.clone(), output: "executed".into(), is_error: false, denied: false }
+    }
+}
+
+/// The tool already ran by the time its completion record is written, so the turn stops
+/// with an error instead of carrying on with an unrecorded outcome.
+#[test]
+fn turn_stops_when_the_completion_record_cannot_be_recorded() {
+    let root = tempfile::tempdir().unwrap();
+    let executor_calls = Arc::new(AtomicUsize::new(0));
+    let provider_calls = Arc::new(AtomicUsize::new(0));
+    let turn = TurnEngine::new(
+        Arc::new(MockProvider::new(
+            [MockResponse::Tool(call("read_file")), MockResponse::Text(vec!["must not be reached"])],
+            Arc::clone(&provider_calls),
+        )),
+        Arc::new(YanaAuthorityChain),
+        Arc::new(LogBreakingExecutor { root: root.path().to_path_buf(), calls: Arc::clone(&executor_calls) }),
+    );
+
+    let error = turn
+        .run(request(root.path()), &CancellationToken::default(), &mut |_| {})
+        .unwrap_err();
+
+    assert!(matches!(error, TurnError::ReceiptFailed { tool_ran: true, .. }), "{error}");
     assert_eq!(executor_calls.load(Ordering::SeqCst), 1);
     assert_eq!(provider_calls.load(Ordering::SeqCst), 1, "no second provider round");
 }

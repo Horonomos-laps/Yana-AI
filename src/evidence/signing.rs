@@ -195,7 +195,9 @@ pub fn public_key_text(public: &VerifyingKey) -> String {
 /// Per-user directory that holds the signing key. Never inside a project checkout.
 pub fn state_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os(STATE_DIR_ENV).filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(dir));
+        let dir = PathBuf::from(dir);
+        check_override(&dir)?;
+        return Ok(dir);
     }
     #[cfg(test)]
     {
@@ -222,12 +224,48 @@ pub fn public_key_path() -> Result<PathBuf> {
     Ok(state_dir()?.join(PUBLIC_FILE))
 }
 
-fn ensure_dir(dir: &Path) -> Result<()> {
+/// `YANA_STATE_DIR` must name a place outside any checkout: absolute, no `..`, not
+/// under the current directory and with no `.git` in it or above it. A key inside the
+/// project is a key the project's own tools (and the agent) can reach and commit.
+fn check_override(dir: &Path) -> Result<()> {
+    if !dir.is_absolute() || dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        bail!("{STATE_DIR_ENV} must be an absolute path without `..`: {}", dir.display());
+    }
+    let in_checkout = std::env::current_dir().is_ok_and(|cwd| dir.starts_with(cwd))
+        || dir.ancestors().any(|ancestor| ancestor.join(".git").exists());
+    if in_checkout {
+        bail!("{STATE_DIR_ENV} must be outside any project checkout: {}", dir.display());
+    }
+    Ok(())
+}
+
+/// On Unix the state directory must belong to the current user and not be writable by
+/// group or others, or someone else could swap the key or the checkpoints under us.
+#[cfg(unix)]
+fn check_dir_owner_and_mode(dir: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(dir).with_context(|| format!("cannot inspect state directory {}", dir.display()))?;
+    if !meta.file_type().is_dir() {
+        bail!("state directory {} must be a real directory (not a link)", dir.display());
+    }
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    if meta.uid() != unsafe { libc::geteuid() } {
+        bail!("state directory {} is owned by another user", dir.display());
+    }
+    if meta.mode() & 0o022 != 0 {
+        bail!("state directory {} is writable by group or others (mode {:o}); run chmod 700 on it", dir.display(), meta.mode() & 0o777);
+    }
+    Ok(())
+}
+
+pub(crate) fn ensure_dir(dir: &Path) -> Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     builder.mode(0o700);
-    builder.create(dir).with_context(|| format!("cannot create state directory {}", dir.display()))
+    builder.create(dir).with_context(|| format!("cannot create state directory {}", dir.display()))?;
+    #[cfg(unix)]
+    check_dir_owner_and_mode(dir)?;
+    Ok(())
 }
 
 /// Loads the signing key, creating it on first use.
@@ -358,6 +396,35 @@ mod tests {
             signer.sign_hex(b""),
             "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
         );
+    }
+
+    #[test]
+    fn state_dir_override_must_be_absolute_and_outside_a_checkout() {
+        assert!(check_override(Path::new("relative/state")).is_err());
+        assert!(check_override(Path::new("/tmp/../etc/yana")).is_err());
+        let cwd = std::env::current_dir().unwrap();
+        assert!(check_override(&cwd.join("state")).is_err(), "under the current directory");
+        let checkout = tempfile::tempdir().unwrap();
+        fs::create_dir(checkout.path().join(".git")).unwrap();
+        assert!(check_override(&checkout.path().join("keys")).is_err(), "inside a git checkout");
+        let plain = tempfile::tempdir().unwrap();
+        assert!(check_override(&plain.path().join("keys")).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn state_dir_must_not_be_writable_by_group_or_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = tempfile::tempdir().unwrap();
+        let dir = base.path().join("state");
+        ensure_dir(&dir).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        for bad in [0o770, 0o707, 0o777] {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(bad)).unwrap();
+            assert!(ensure_dir(&dir).is_err(), "accepted mode {bad:o}");
+        }
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o750)).unwrap();
+        assert!(ensure_dir(&dir).is_ok(), "group read/execute is fine");
     }
 
     #[test]

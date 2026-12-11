@@ -22,6 +22,20 @@ All notable changes to Yana AI release packs are documented here.
   are refused (Bash through the blast-radius guard, Read, Grep, Glob, Write and
   Edit through the self-mod guard). A string-level check, not a sandbox.
 - `ed25519-dalek` 3 (curve25519-dalek 5.1), which fixes RUSTSEC-2026-0620.
+- Each tool run now writes a signed `started` execution record before the tool
+  runs and a completion record after it. If the start record cannot be written
+  the tool does not run; a start with no completion is reported by
+  `authority verify` as `execution_incomplete`.
+- Receipt logs keep a head checkpoint (`seq` and hash) in the state directory,
+  outside the checkout. Yana checks it before each append, and `authority
+  verify` reports `tail_truncated` when lines were cut off the end of a log.
+- Records with a field outside the schema are rejected as unreadable.
+- `YANA_STATE_DIR` must be absolute, outside the working directory and any git
+  checkout; on Unix the directory must be owned by the user and not writable
+  by group or others. Breaking for setups that pointed it at a relative or
+  in-repo path.
+- The first signed record now binds every legacy line, not only the last one.
+  This only affects signed logs written by earlier builds of this branch.
 
 - `yana-ai install --global` adds Yana's hooks to each coding tool found on the
   machine, in its own user-level file: Claude Code, Codex, Gemini CLI,

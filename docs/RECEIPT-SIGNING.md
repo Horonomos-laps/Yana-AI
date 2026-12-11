@@ -13,7 +13,7 @@ Both are signed with Ed25519. Someone who has your **public** key can check, wit
 |---|---|
 | The record was signed by whoever held this secret key | That the decision was correct, or that the command did what its name says |
 | Not one signed byte changed since signing | That the clock was right (the time is the signer's own claim) |
-| For authority logs: no line was removed from, inserted into or moved within the signed part | That nothing was cut off the **end** of a log (see "Truncation") |
+| For authority logs: no line was removed from, inserted into or moved within the signed part | That a log and its checkpoint were not rolled back together by someone who can write the state directory (see "Truncation") |
 | | That nobody else could sign: **any process running as the same user can read the secret key and sign anything** |
 
 That last point is the main limit. The key is a 0600 file in your account. An agent that runs as you can read it. A signature therefore protects you from someone who does NOT have the key (a reviewer editing a file, a copy of the log passed around, a stray script without access to your state directory). It does not stop an agent with your permissions from forging records. Closing that needs a key the agent's process cannot read (a hardware key, the OS keychain behind a prompt, a separate signing service). That is not built.
@@ -29,6 +29,8 @@ One key per user, created the first time something is signed:
 | Windows | `%LOCALAPPDATA%\yana-ai` |
 
 Files in it: `signing-key.hex` (secret, 64 lowercase hex characters and a line feed, mode 0600, directory 0700) and `signing-key.pub` (public, same format). It is never inside a project checkout, so it is not committed by accident. The secret is never printed or logged. Yana refuses to use a secret file that other users can read.
+
+`YANA_STATE_DIR` is checked before use. It must be an absolute path without `..`, outside the current directory and outside any directory that contains a `.git` entry. On Unix the directory must be a real directory (not a symlink), owned by the current user, and not writable by group or others. A directory that fails is refused with an error; Yana does not fall back to another location.
 
 The **key ID** is the SHA-256 of the 32 raw public-key bytes, as 64 lowercase hex characters. Records carry it so a verifier knows which key to use.
 
@@ -86,9 +88,13 @@ Each JSON line gains four fields:
 
 Canonical bytes: a domain line (`YANA-AUTHORITY-DECISION v2` or `YANA-AUTHORITY-EXECUTION v2`), then each field in a fixed order as `name:<byte length>:<value>` plus a line feed; an absent optional value is `name:-`. The chain fields come last. Because every value is length-prefixed, no value can change where another field starts, and the encoding does not depend on how the JSON was formatted. The exact order is in `src/runtime/receipt.rs` (`signing_bytes`) and pinned by tests.
 
-The decision log and the execution log are separate chains. Lines written by earlier versions have no `sig`: they are **legacy**. Legacy lines are readable and are counted, never reported as verified, and may only appear before the first signed line. The first signed line links to the last legacy line, so legacy lines are protected against later edits, but nothing vouches for who wrote them.
+The decision log and the execution log are separate chains. Lines written by earlier versions have no `sig`: they are **legacy**. Legacy lines are readable and are counted, never reported as verified, and may only appear before the first signed line. The first signed line carries, in `prev_hash`, a digest of **every** legacy line (domain `YANA-LEGACY-PREFIX v2`, then each legacy line hash in order), so editing, removing or reordering any legacy line is reported, but nothing vouches for who wrote them. A log with no legacy lines starts from 64 zeros.
 
-If Yana cannot sign (no key and none can be created, for example a read-only home directory), the record is **not written** and a warning goes to stderr. An unsigned line inside a signed chain would look the same as tampering.
+A record that carries a field outside the schema is rejected as unreadable, so unsigned extra data cannot ride along inside a signed line.
+
+**Started and completed.** Before a tool runs, Yana writes a signed execution record with outcome `started`; after the tool returns it writes the completion record with the same `invocation_id`. If the start record cannot be written, the tool does not run. If the completion record cannot be written, the turn stops with an error and the exit status is non-zero. A start with no completion (a crash, a kill, a failed write) is reported as `execution_incomplete`.
+
+If Yana cannot sign or cannot append (no key and none can be created, a read-only home directory, a failed checkpoint write), the record is **not written**, the cause goes to stderr, and the action fails closed: an allowed decision becomes a denial, a tool whose start record failed does not run. An unsigned line inside a signed chain would look the same as tampering.
 
 ### Evidence receipts
 
@@ -107,7 +113,15 @@ Version 1 receipts (`YANA-EVIDENCE v1 ...`, HMAC with the shared `YANA_EVIDENCE_
 
 ## Truncation
 
-Deleting the last N lines of a log leaves a shorter, perfectly valid chain. The log cannot show that more lines once existed. `authority verify` prints the head of each log (`seq` and hash). Record that value somewhere the writer cannot change (a ticket, a signed commit, another machine); later, a head that moved backwards or a pinned hash that is no longer in the chain shows the cut.
+A shorter, perfectly valid chain cannot show that more lines once existed, so each log has a **checkpoint**: its latest `seq` and head hash, stored as `<state dir>/checkpoints/<sha256 of the log path>.json` (mode 0600), outside the checkout. Yana compares it with the log before every append and refuses to append when the log is shorter than, or different from, what the checkpoint recorded. `authority verify` makes the same comparison and reports:
+
+| Code | Meaning |
+|---|---|
+| `tail_truncated` | The log ends before the checkpointed `seq`, or the line at that `seq` has a different hash |
+| `checkpoint_mismatch` | The checkpoint does not match the log (rolled back, edited or from another log) |
+| `checkpoint_unreadable` | The checkpoint file exists and cannot be read or parsed |
+
+A log with no checkpoint yet is pinned by its next append. Limits: a process running as the same user can delete the checkpoint, or roll the checkpoint back together with the log, and no check inside that account can tell. `authority verify` also prints the head of each log; record it somewhere the writer cannot change (a ticket, a signed commit, another machine) to catch that case.
 
 ## Key loss and rotation
 
@@ -127,5 +141,6 @@ Deleting the last N lines of a log leaves a shorter, perfectly valid chain. The 
 | `signature_missing` | Chain fields present but no signature, or the reverse |
 | `unsigned_after_signed` | An unsigned line after signed ones (inserted, or signature stripped) |
 | `legacy_unverified` | `--strict` and unsigned legacy lines exist |
-| `unreadable_decision_line`, `unreadable_execution_line` | A line is not valid JSON for its record type |
+| `unreadable_decision_line`, `unreadable_execution_line` | A line is not valid JSON for its record type, or has a field outside it |
+| `execution_incomplete`, `execution_without_start`, `duplicate_execution_start`, `duplicate_execution_completion` | A start with no completion, a completion with no start, or a repeated record |
 | `execution_*`, `duplicate_decision_id` | Consistency between the two logs, unchanged from before |

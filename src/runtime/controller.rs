@@ -81,9 +81,11 @@ pub(crate) enum TurnError {
     ToolRoundLimit {
         limit: usize,
     },
-    /// The tool ran but its signed execution receipt could not be written.
+    /// A signed execution record could not be written. `tool_ran` is false when the
+    /// `Started` record failed (the tool was not run) and true when the completion failed.
     ReceiptFailed {
         reason: String,
+        tool_ran: bool,
     },
     MultipleToolCallsUnsupported {
         count: usize,
@@ -100,7 +102,10 @@ impl fmt::Display for TurnError {
             Self::ToolRoundLimit { limit } => {
                 write!(formatter, "tool-call round limit reached ({limit})")
             }
-            Self::ReceiptFailed { reason } => {
+            Self::ReceiptFailed { reason, tool_ran: false } => {
+                write!(formatter, "the tool was not run because its signed start record could not be written: {reason}")
+            }
+            Self::ReceiptFailed { reason, tool_ran: true } => {
                 write!(formatter, "the tool ran, but its signed execution receipt could not be recorded, so the turn stopped: {reason}")
             }
             Self::MultipleToolCallsUnsupported { count } => {
@@ -142,30 +147,23 @@ pub(crate) fn execute_approved_tool(
             denied: true,
         });
     }
+    // The signed start record comes first; without it the tool must not run.
+    let ticket = super::receipt::record_execution_started(context, authority_decision_id, &call.name, &call.arguments_json)
+        .map_err(|error| TurnError::ReceiptFailed { reason: format!("{error:#}"), tool_ran: false })?;
     emit(RuntimeEvent::ToolApproved {
         call_id: call.id.clone(),
     });
     emit(RuntimeEvent::ToolStarted {
         call_id: call.id.clone(),
     });
-    let started_at = Utc::now();
     let result = executor.execute_approved(ApprovedTool { context, call });
     let completed_at = Utc::now();
     // Authority Hardening item #4: the invocation actually happened (past
     // the cancellation check above), so it gets an ExecutionReceipt
     // regardless of outcome — closing the causal chain item #3's
     // AuthorityDecision started.
-    super::receipt::record_execution(
-        context,
-        authority_decision_id,
-        &call.name,
-        &call.arguments_json,
-        &result.output,
-        result.is_error,
-        started_at,
-        completed_at,
-    )
-    .map_err(|error| TurnError::ReceiptFailed { reason: format!("{error:#}") })?;
+    super::receipt::record_execution(context, &ticket, &result.output, result.is_error, completed_at)
+        .map_err(|error| TurnError::ReceiptFailed { reason: format!("{error:#}"), tool_ran: true })?;
     emit(RuntimeEvent::ToolCompleted(result.clone()));
     Ok(result)
 }
@@ -286,13 +284,23 @@ impl TurnEngine {
                             if cancellation.is_cancelled() {
                                 return Ok(cancelled(String::new(), emit));
                             }
+                            // The signed start record comes first; without it the tool must not run.
+                            let ticket = super::receipt::record_execution_started(
+                                &request.context,
+                                decision_id,
+                                &call.name,
+                                &call.arguments_json,
+                            )
+                            .map_err(|error| TurnError::ReceiptFailed {
+                                reason: format!("{error:#}"),
+                                tool_ran: false,
+                            })?;
                             emit(RuntimeEvent::ToolApproved {
                                 call_id: call.id.clone(),
                             });
                             emit(RuntimeEvent::ToolStarted {
                                 call_id: call.id.clone(),
                             });
-                            let started_at = Utc::now();
                             // `Allow` is the authority chain's own decision for this
                             // exact call, made just above; it is the proof
                             // `ApprovedTool` stands for, so no second decision is made.
@@ -307,16 +315,14 @@ impl TurnEngine {
                             let completed_at = Utc::now();
                             if let Err(error) = super::receipt::record_execution(
                                 &request.context,
-                                decision_id,
-                                &call.name,
-                                &call.arguments_json,
+                                &ticket,
                                 &result.output,
                                 result.is_error,
-                                started_at,
                                 completed_at,
                             ) {
                                 return Err(TurnError::ReceiptFailed {
                                     reason: format!("{error:#}"),
+                                    tool_ran: true,
                                 });
                             }
                             emit(RuntimeEvent::ToolCompleted(result.clone()));

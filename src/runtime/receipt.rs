@@ -54,6 +54,7 @@
 //! alone; `authority verify` prints the head (`seq` and hash) so it can be pinned somewhere
 //! the writer cannot reach. See `docs/RECEIPT-SIGNING.md`.
 
+use super::checkpoint;
 use crate::evidence::signing::{self, Canonical, Signer};
 use crate::runtime::authority::{AuthorityDecision, AuthorityLayer};
 use crate::runtime::TurnContext;
@@ -77,6 +78,7 @@ pub(crate) enum ReceiptDecision {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct AuthorityDecisionReceipt {
     pub decision_id: String,
     /// Correlates every capability decision made within one logical turn
@@ -163,6 +165,7 @@ impl ReceiptDecision {
 impl ExecutionOutcome {
     fn as_str(&self) -> &'static str {
         match self {
+            ExecutionOutcome::Started => "Started",
             ExecutionOutcome::Success => "Success",
             ExecutionOutcome::Error => "Error",
         }
@@ -265,6 +268,48 @@ struct SeqOnly {
     seq: Option<u64>,
 }
 
+/// Domain tag of the digest that binds every legacy line to the first signed record.
+const LEGACY_PREFIX_DOMAIN: &str = "YANA-LEGACY-PREFIX v2";
+
+/// `prev_hash` of the first signed record after `line_hashes` (the SHA-256 of each legacy
+/// line, in order). Binds the whole legacy prefix, not only its last line. With no legacy
+/// lines it is the genesis value.
+pub(crate) fn legacy_prefix_digest(line_hashes: &[String]) -> String {
+    if line_hashes.is_empty() {
+        return GENESIS_PREV_HASH.to_string();
+    }
+    signing::sha256_hex(format!("{LEGACY_PREFIX_DOMAIN}\n{}", line_hashes.join("\n")).as_bytes())
+}
+
+fn legacy_digest_of_file(file: &mut fs::File) -> Result<String> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text).context("cannot read the log to bind its legacy lines")?;
+    let hashes: Vec<String> = text
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.iter().all(u8::is_ascii_whitespace))
+        .map(signing::sha256_hex)
+        .collect();
+    Ok(legacy_prefix_digest(&hashes))
+}
+
+/// The last line of the log that parses and carries a `seq`, or `None`.
+fn last_signed_line(file: &mut fs::File) -> Result<Option<Vec<u8>>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text).context("cannot read the log to find its last record")?;
+    Ok(text
+        .split(|b| *b == b'\n')
+        .rfind(|line| serde_json::from_slice::<TailFields>(line).is_ok_and(|f| f.seq.is_some()))
+        .map(<[u8]>::to_vec))
+}
+
+#[derive(Deserialize)]
+struct TailFields {
+    seq: Option<u64>,
+    prev_hash: Option<String>,
+}
+
 /// Highest `seq` found by reading the whole log; only used when the last line is unreadable.
 fn scan_for_last_seq(file: &mut fs::File) -> Result<Option<u64>> {
     file.seek(SeekFrom::Start(0))?;
@@ -278,10 +323,14 @@ fn next_position(file: &mut fs::File, tail: &Option<Tail>) -> Result<(u64, Strin
     let Some(tail) = tail else {
         return Ok((0, GENESIS_PREV_HASH.to_string()));
     };
-    let prev_hash = signing::sha256_hex(&tail.last_line);
+    let mut prev_hash = signing::sha256_hex(&tail.last_line);
     let seq = match serde_json::from_slice::<SeqOnly>(&tail.last_line) {
         Ok(SeqOnly { seq: Some(seq) }) => seq + 1,
-        Ok(SeqOnly { seq: None }) => 0, // legacy last line: the signed chain starts here
+        Ok(SeqOnly { seq: None }) => {
+            // Legacy last line: the signed chain starts here and binds the whole legacy prefix.
+            prev_hash = legacy_digest_of_file(file)?;
+            0
+        }
         Err(_) => scan_for_last_seq(file)?.map(|seq| seq + 1).unwrap_or(0),
     };
     Ok((seq, prev_hash))
@@ -309,6 +358,22 @@ pub(crate) fn append_signed<T: ChainedRecord>(path: &Path, label: &str, mut reco
     file.lock().with_context(|| format!("cannot lock {label} log {}", path.display()))?;
 
     let tail = read_tail(&mut file)?;
+    // The checkpoint is compared with the last line that can be read: a torn last line from a
+    // crash must not lock the log for good.
+    let readable_tail: Option<Vec<u8>> = match &tail {
+        Some(t) if serde_json::from_slice::<TailFields>(&t.last_line).is_ok() => Some(t.last_line.clone()),
+        Some(_) => last_signed_line(&mut file)?,
+        None => None,
+    };
+    let tail_hash = readable_tail.as_ref().map(|line| signing::sha256_hex(line));
+    let tail_fields = readable_tail.as_ref().and_then(|line| serde_json::from_slice::<TailFields>(line).ok());
+    let tail_info = tail_hash.as_deref().map(|hash| checkpoint::TailInfo {
+        seq: tail_fields.as_ref().and_then(|f| f.seq),
+        hash,
+        prev_hash: tail_fields.as_ref().and_then(|f| f.prev_hash.as_deref()),
+    });
+    checkpoint::check_before_append(checkpoint::read(path)?.as_ref(), tail_info.as_ref())
+        .with_context(|| format!("{label} not recorded"))?;
     let (seq, prev_hash) = next_position(&mut file, &tail)?;
     record.set_chain(seq, prev_hash, signer.key_id().to_string());
     let sig = signer.sign_hex(&record.signing_bytes());
@@ -328,7 +393,11 @@ pub(crate) fn append_signed<T: ChainedRecord>(path: &Path, label: &str, mut reco
     file.write_all(&line)
         .with_context(|| format!("cannot append {label} log {}", path.display()))?;
     file.flush()?;
-    Ok(())
+    // The record is on disk. If the checkpoint cannot follow, report it: the log is then one
+    // record ahead, which the next append accepts, and the caller treats this as not recorded.
+    let appended = &line[usize::from(line.first() == Some(&b'\n'))..line.len() - 1];
+    checkpoint::write(path, &checkpoint::Checkpoint { seq, hash: signing::sha256_hex(appended) })
+        .with_context(|| format!("{label} written but its checkpoint could not be saved"))
 }
 
 pub(super) fn receipts_path(root: &Path) -> PathBuf {
@@ -468,6 +537,7 @@ pub fn cmd_authority_executions(last: Option<usize>, json: bool) -> Result<()> {
     }
     for receipt in &receipts {
         let outcome_label = match receipt.outcome {
+            ExecutionOutcome::Started => "STARTED",
             ExecutionOutcome::Success => "SUCCESS",
             ExecutionOutcome::Error => "ERROR",
         };
@@ -502,11 +572,15 @@ pub fn cmd_authority_executions(last: Option<usize>, json: bool) -> Result<()> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) enum ExecutionOutcome {
+    /// Written, signed and durable BEFORE the tool runs. A log that ends in a
+    /// `Started` with no completion means the tool may have run unrecorded.
+    Started,
     Success,
     Error,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ExecutionReceipt {
     pub invocation_id: String,
     /// Links back to the `AuthorityDecisionReceipt` that permitted this
@@ -562,47 +636,74 @@ pub(crate) fn read_execution_receipts(root: &Path) -> Vec<ExecutionReceipt> {
         .collect()
 }
 
-/// Records one `ExecutionReceipt` for a completed capability invocation.
-/// A write failure is returned, not logged away: callers stop the turn.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn record_execution(
-    context: &TurnContext,
+/// What the completion record needs to remember from the `Started` record.
+pub(crate) struct ExecutionTicket {
+    pub invocation_id: String,
+    pub started_at: DateTime<Utc>,
     authority_decision_id: Option<String>,
-    capability_id: &str,
-    input: &str,
-    output: &str,
-    is_error: bool,
-    started_at: DateTime<Utc>,
+    capability_id: String,
+    input_hash: String,
+}
+
+fn execution_receipt(
+    context: &TurnContext,
+    ticket: &ExecutionTicket,
+    output_hash: Option<String>,
+    outcome: ExecutionOutcome,
     completed_at: DateTime<Utc>,
-) -> Result<()> {
-    let receipt = ExecutionReceipt {
-        invocation_id: Uuid::new_v4().to_string(),
-        authority_decision_id,
+) -> ExecutionReceipt {
+    ExecutionReceipt {
+        invocation_id: ticket.invocation_id.clone(),
+        authority_decision_id: ticket.authority_decision_id.clone(),
         turn_id: context.turn_id.clone(),
-        subject: context
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "human".to_string()),
-        capability_id: capability_id.to_string(),
+        subject: context.agent_id.clone().unwrap_or_else(|| "human".to_string()),
+        capability_id: ticket.capability_id.clone(),
         workspace: context.session.repo_root.clone(),
-        input_hash: sha256_hex(input.as_bytes()),
-        output_hash: if output.is_empty() {
-            None
-        } else {
-            Some(sha256_hex(output.as_bytes()))
-        },
-        started_at,
+        input_hash: ticket.input_hash.clone(),
+        output_hash,
+        started_at: ticket.started_at,
         completed_at,
-        outcome: if is_error {
-            ExecutionOutcome::Error
-        } else {
-            ExecutionOutcome::Success
-        },
+        outcome,
         seq: None,
         prev_hash: None,
         key_id: None,
         sig: None,
+    }
+}
+
+/// Writes the signed `Started` record. Call it BEFORE the tool runs and do not run the
+/// tool if it fails: the log must never show a run that has no earlier record.
+pub(crate) fn record_execution_started(
+    context: &TurnContext,
+    authority_decision_id: Option<String>,
+    capability_id: &str,
+    input: &str,
+) -> Result<ExecutionTicket> {
+    let started_at = Utc::now();
+    let ticket = ExecutionTicket {
+        invocation_id: Uuid::new_v4().to_string(),
+        started_at,
+        authority_decision_id,
+        capability_id: capability_id.to_string(),
+        input_hash: sha256_hex(input.as_bytes()),
     };
+    let receipt = execution_receipt(context, &ticket, None, ExecutionOutcome::Started, started_at);
+    append_signed(&execution_receipts_path(&context.session.repo_root), "execution start record", receipt)?;
+    Ok(ticket)
+}
+
+/// Writes the completion record for an invocation that has a `Started` record. A write
+/// failure is returned, not logged away: callers stop the turn.
+pub(crate) fn record_execution(
+    context: &TurnContext,
+    ticket: &ExecutionTicket,
+    output: &str,
+    is_error: bool,
+    completed_at: DateTime<Utc>,
+) -> Result<()> {
+    let output_hash = (!output.is_empty()).then(|| sha256_hex(output.as_bytes()));
+    let outcome = if is_error { ExecutionOutcome::Error } else { ExecutionOutcome::Success };
+    let receipt = execution_receipt(context, ticket, output_hash, outcome, completed_at);
     append_signed(&execution_receipts_path(&context.session.repo_root), "execution receipt", receipt)
 }
 
@@ -650,7 +751,7 @@ mod tests {
         let ctx = context(&root);
 
         let (id, allow) = allow_decision();
-        record(&id, &ctx, "command.execute", &allow, None);
+        record(&id, &ctx, "command.execute", &allow, None).unwrap();
         record(
             &Uuid::new_v4().to_string(),
             &ctx,
@@ -660,7 +761,7 @@ mod tests {
                 reason: "HALT active".into(),
             },
             None,
-        );
+        ).unwrap();
         record(
             &Uuid::new_v4().to_string(),
             &ctx,
@@ -670,7 +771,7 @@ mod tests {
                 reason: "needs a click".into(),
             },
             None,
-        );
+        ).unwrap();
 
         let receipts = read_receipts(&root);
         assert_eq!(receipts.len(), 3);
@@ -687,7 +788,7 @@ mod tests {
         let root = temp_root();
         let ctx = context(&root);
         let (id, allow) = allow_decision();
-        record(&id, &ctx, "command.execute", &allow, Some("abc12345".to_string()));
+        record(&id, &ctx, "command.execute", &allow, Some("abc12345".to_string())).unwrap();
         let receipts = read_receipts(&root);
         assert_eq!(receipts[0].lease_id.as_deref(), Some("abc12345"));
         fs::remove_dir_all(&root).ok();
@@ -699,7 +800,7 @@ mod tests {
         let ctx = context(&root);
         assert!(ctx.agent_id.is_none());
         let (id, allow) = allow_decision();
-        record(&id, &ctx, "command.execute", &allow, None);
+        record(&id, &ctx, "command.execute", &allow, None).unwrap();
         let receipts = read_receipts(&root);
         assert_eq!(receipts[0].subject, "human");
         fs::remove_dir_all(&root).ok();
@@ -713,7 +814,7 @@ mod tests {
         assert_eq!(child.turn_id, parent.turn_id, "delegation must not mint a fresh turn_id");
 
         let (id, allow) = allow_decision();
-        record(&id, &child, "command.execute", &allow, None);
+        record(&id, &child, "command.execute", &allow, None).unwrap();
         let receipts = read_receipts(&root);
         assert_eq!(receipts[0].subject, "agent:test-fixer");
         assert_eq!(receipts[0].turn_id, parent.turn_id);
@@ -732,7 +833,7 @@ mod tests {
         let root = temp_root();
         let ctx = context(&root);
         let (id1, allow1) = allow_decision();
-        record(&id1, &ctx, "command.execute", &allow1, None);
+        record(&id1, &ctx, "command.execute", &allow1, None).unwrap();
         // Hand-corrupt a second line into the log.
         use std::io::Write as _;
         let mut file = fs::OpenOptions::new()
@@ -741,7 +842,7 @@ mod tests {
             .unwrap();
         writeln!(file, "not valid json").unwrap();
         let (id2, allow2) = allow_decision();
-        record(&id2, &ctx, "command.execute", &allow2, None);
+        record(&id2, &ctx, "command.execute", &allow2, None).unwrap();
 
         let receipts = read_receipts(&root);
         assert_eq!(receipts.len(), 2, "the malformed line must be skipped, not fatal");
@@ -761,7 +862,7 @@ mod tests {
                 std::thread::spawn(move || {
                     barrier.wait();
                     let (id, allow) = allow_decision();
-                    record(&id, &ctx, "command.execute", &allow, None);
+                    record(&id, &ctx, "command.execute", &allow, None).unwrap();
                     let _ = &root;
                 })
             })

@@ -8,24 +8,31 @@
 //! decision with the same turn, subject and workspace, made before it started.
 //!
 //! Legacy lines (written before signing; no `sig`) are counted and reported as NOT
-//! verified. They may only form a prefix of a log. `--strict` turns any legacy line into
-//! a problem.
+//! verified. They may only form a prefix of a log, and the first signed record's
+//! `prev_hash` binds all of them. `--strict` turns any legacy line into a problem.
+//!
+//! The writer also saves each log's head outside the checkout (`checkpoint.rs`). A log
+//! that is shorter than, or differs from, that head is reported (`tail_truncated`,
+//! `checkpoint_mismatch`). Each tool run has a `Started` record written before it ran and
+//! a completion record; a `Started` with no completion is reported.
 //!
 //! Honest limits:
 //! - A valid signature proves the record was signed by the holder of that key and not
 //!   changed since. It does not prove the decision was right, and anything that can read
 //!   the secret key (same user account) can sign new records.
-//! - Cutting off the END of a log leaves a valid, shorter chain. The report prints each
-//!   log's head (`seq` and hash); pin it somewhere the writer cannot reach to catch that.
+//! - Cutting off the END of a log is caught only through the saved checkpoint. Someone who
+//!   can rewrite both the log and the state directory can roll both back. The report
+//!   prints each log's head (`seq` and hash); pin it somewhere the writer cannot reach.
 //! - Which key is trusted is the caller's decision: pass `--public-key` with a copy you
 //!   obtained out of band. Without it, the local public key file is used, which an attacker
 //!   who can rewrite the logs and the key directory could also replace.
 //!
 //! Exit codes of the CLI: 0 intact, 2 problems found, 1 error. Only 0 means intact.
 
+use super::checkpoint;
 use super::receipt::{
-    execution_receipts_path, receipts_path, AuthorityDecisionReceipt, ChainedRecord, ExecutionReceipt, ReceiptDecision,
-    GENESIS_PREV_HASH,
+    execution_receipts_path, legacy_prefix_digest, receipts_path, AuthorityDecisionReceipt, ChainedRecord, ExecutionOutcome,
+    ExecutionReceipt, ReceiptDecision,
 };
 use crate::evidence::signing;
 use anyhow::{bail, Context, Result};
@@ -88,6 +95,8 @@ struct Scan<T> {
     signed: usize,
     legacy: usize,
     head: Option<Head>,
+    /// Hash of every signed line by `seq`, for the checkpoint comparison.
+    hashes: HashMap<u64, String>,
 }
 
 struct LogCodes {
@@ -113,13 +122,15 @@ fn scan_log<T: ChainedRecord>(
         }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Scan { items: Vec::new(), signed: 0, legacy: 0, head: None })
+            return Ok(Scan { items: Vec::new(), signed: 0, legacy: 0, head: None, hashes: HashMap::new() })
         }
         Err(error) => return Err(error).with_context(|| format!("cannot inspect {}", path.display())),
     }
     let text = fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    let mut scan = Scan { items: Vec::new(), signed: 0, legacy: 0, head: None };
-    let mut expected_prev = GENESIS_PREV_HASH.to_string();
+    let mut scan = Scan { items: Vec::new(), signed: 0, legacy: 0, head: None, hashes: HashMap::new() };
+    // Every line before the first signed record is hashed into the first signed record's prev_hash.
+    let mut prefix_hashes: Vec<String> = Vec::new();
+    let mut expected_prev = legacy_prefix_digest(&prefix_hashes);
     let mut expected_seq: Option<u64> = Some(0);
     let mut seen_signed = false;
     let mut warned_no_key = false;
@@ -134,6 +145,9 @@ fn scan_log<T: ChainedRecord>(
             Err(error) => {
                 push(problems, codes.unreadable, format!("line {line_no} cannot be read: {error}"));
                 // Keep following the chain through the unreadable line; its seq is unknown.
+                if !seen_signed {
+                    prefix_hashes.push(line_hash.clone());
+                }
                 expected_prev = line_hash;
                 expected_seq = None;
                 continue;
@@ -152,10 +166,16 @@ fn scan_log<T: ChainedRecord>(
             } else {
                 scan.legacy += 1;
             }
+            if !seen_signed {
+                prefix_hashes.push(line_hash.clone());
+            }
             expected_prev = line_hash;
             scan.items.push(item);
             continue;
         };
+        if !seen_signed {
+            expected_prev = legacy_prefix_digest(&prefix_hashes);
+        }
         seen_signed = true;
         let (Some(seq), Some(prev_hash), Some(key_id)) = (chain.seq, chain.prev_hash, chain.key_id) else {
             push(problems, "signature_missing", format!("{} line {line_no} has a signature but incomplete chain fields", codes.label));
@@ -207,10 +227,54 @@ fn scan_log<T: ChainedRecord>(
         expected_prev = line_hash.clone();
         expected_seq = Some(seq + 1);
         scan.signed += 1;
+        scan.hashes.insert(seq, line_hash.clone());
         scan.head = Some(Head { seq, hash: line_hash });
         scan.items.push(item);
     }
     Ok(scan)
+}
+
+/// Compares the log with the head the writer saved outside the checkout. A missing or
+/// shorter log, or a different line at that `seq`, means the end was cut off or rewritten.
+fn check_checkpoint<T>(path: &Path, label: &str, scan: &Scan<T>, problems: &mut Vec<Problem>) {
+    match checkpoint::read(path) {
+        Err(error) => push(problems, "checkpoint_unreadable", format!("{label}: {error:#}")),
+        Ok(None) => {}
+        Ok(Some(saved)) => match scan.hashes.get(&saved.seq) {
+            Some(hash) if *hash == saved.hash => {}
+            Some(_) => push(problems, "checkpoint_mismatch", format!("{label}: the line at seq {} differs from the saved checkpoint", saved.seq)),
+            None => push(
+                problems,
+                "tail_truncated",
+                format!("{label}: the saved checkpoint is at seq {} but the log has no such record; its end was cut off", saved.seq),
+            ),
+        },
+    }
+}
+
+/// Every signed completion needs an earlier `Started` for the same invocation, and every
+/// `Started` needs a completion (otherwise the tool may have run with no outcome recorded).
+fn check_started_and_completed(executions: &[ExecutionReceipt], problems: &mut Vec<Problem>) {
+    let mut open: HashMap<&str, ()> = HashMap::new();
+    let mut finished: HashMap<&str, ()> = HashMap::new();
+    for execution in executions {
+        let id = execution.invocation_id.as_str();
+        if execution.outcome == ExecutionOutcome::Started {
+            if open.insert(id, ()).is_some() || finished.contains_key(id) {
+                push(problems, "duplicate_execution_start", format!("execution {id} has more than one start record"));
+            }
+        } else if execution.sig.is_some() {
+            if open.remove(id).is_none() {
+                push(problems, "execution_without_start", format!("execution {id} has a completion but no earlier start record"));
+            }
+            if finished.insert(id, ()).is_some() {
+                push(problems, "duplicate_execution_completion", format!("execution {id} was completed more than once"));
+            }
+        }
+    }
+    for id in open.keys() {
+        push(problems, "execution_incomplete", format!("execution {id} started but has no completion record; the tool may have run unrecorded"));
+    }
 }
 
 pub(crate) fn verify(root: &Path, options: &VerifyOptions) -> Result<VerifyReport> {
@@ -242,6 +306,9 @@ pub(crate) fn verify(root: &Path, options: &VerifyOptions) -> Result<VerifyRepor
         &keys,
         &mut problems,
     )?;
+    check_checkpoint(&receipts_path(root), "decision log", &decision_scan, &mut problems);
+    check_checkpoint(&execution_receipts_path(root), "execution log", &execution_scan, &mut problems);
+    check_started_and_completed(&execution_scan.items, &mut problems);
     if options.strict {
         for (label, legacy) in [("decision log", decision_scan.legacy), ("execution log", execution_scan.legacy)] {
             if legacy > 0 {
@@ -340,7 +407,7 @@ pub fn cmd_authority_verify(json: bool, public_key_files: &[PathBuf], strict: bo
 mod tests {
     use super::*;
     use crate::model::tool::ToolCall;
-    use crate::runtime::receipt::{read_receipts, record_execution};
+    use crate::runtime::receipt::{read_receipts, record_execution, record_execution_started, GENESIS_PREV_HASH};
     use crate::runtime::{AuthorityDecision, RuntimeAuthority, TurnContext, TurnOrigin, YanaAuthorityChain};
     use crate::session_context::SessionContext;
     use chrono::{Duration, Utc};
@@ -370,7 +437,8 @@ mod tests {
 
     fn execute(context: &TurnContext, decision_id: Option<String>) {
         let now = Utc::now();
-        record_execution(context, decision_id, "read_file", "in", "out", false, now, now).unwrap();
+        let ticket = record_execution_started(context, decision_id, "read_file", "in").unwrap();
+        record_execution(context, &ticket, "out", false, now).unwrap();
     }
 
     #[test]
@@ -389,7 +457,7 @@ mod tests {
         assert!(matches!(decision, AuthorityDecision::Allow { .. }));
         execute(&context, Some(id));
         let report = check(root.path());
-        assert_eq!((report.decisions, report.executions), (1, 1));
+        assert_eq!((report.decisions, report.executions), (1, 2), "a start record and a completion");
         assert!(report.problems.is_empty(), "{:?}", report.problems);
     }
 
@@ -430,7 +498,8 @@ mod tests {
         fs::write(receipts_path(root.path()), "").unwrap();
         let report = check(root.path());
         assert_eq!(report.exit_code(), EXIT_PROBLEMS);
-        assert_eq!(report.problems[0].code, "execution_decision_missing");
+        assert!(codes(&report).contains(&"execution_decision_missing"));
+        assert!(codes(&report).contains(&"tail_truncated"), "the emptied log is also shorter than its checkpoint");
     }
 
     #[test]
@@ -478,7 +547,9 @@ mod tests {
         let context = context(root.path());
         let (_, id) = decide(&context, "read_file");
         let early = Utc::now() - Duration::minutes(5);
-        record_execution(&context, Some(id), "read_file", "in", "out", false, early, early).unwrap();
+        let mut ticket = record_execution_started(&context, Some(id), "read_file", "in").unwrap();
+        ticket.started_at = early;
+        record_execution(&context, &ticket, "out", false, early).unwrap();
         let report = check(root.path());
         assert!(report.problems.iter().any(|p| p.code == "execution_before_decision"));
     }
@@ -528,7 +599,7 @@ mod tests {
         let report = check(root.path());
         assert!(report.problems.is_empty(), "{:?}", report.problems);
         assert_eq!((report.decisions_signed, report.decisions_legacy), (3, 0));
-        assert_eq!((report.executions_signed, report.executions_legacy), (1, 0));
+        assert_eq!((report.executions_signed, report.executions_legacy), (2, 0));
         assert_eq!(report.decisions_head.as_ref().unwrap().seq, 2);
         let all = read_receipts(root.path());
         assert_eq!(all[0].seq, Some(0));
@@ -707,18 +778,85 @@ mod tests {
     }
 
     #[test]
-    fn truncating_the_tail_is_not_detected_but_the_head_changes() {
-        // Documented limit: a shorter valid chain verifies. The reported head is the lever.
+    fn deleting_the_last_signed_line_is_reported_through_the_checkpoint() {
         let root = tempfile::tempdir().unwrap();
         decide_n(&context(root.path()), 3);
-        let before = check(root.path()).decisions_head.unwrap();
+        let before = check(root.path());
+        assert!(before.problems.is_empty(), "{:?}", before.problems);
         let path = receipts_path(root.path());
         let mut all = lines(&path);
         all.pop();
         write_lines(&path, &all);
         let after = check(root.path());
-        assert!(after.problems.is_empty());
-        assert_ne!(after.decisions_head.unwrap(), before);
+        assert!(codes(&after).contains(&"tail_truncated"), "{:?}", after.problems);
+        assert_ne!(after.decisions_head, before.decisions_head);
+    }
+
+    #[test]
+    fn deleting_the_whole_log_is_reported_too() {
+        let root = tempfile::tempdir().unwrap();
+        decide_n(&context(root.path()), 2);
+        fs::remove_file(receipts_path(root.path())).unwrap();
+        assert!(codes(&check(root.path())).contains(&"tail_truncated"));
+    }
+
+    #[test]
+    fn an_append_is_refused_after_the_tail_was_cut() {
+        let root = tempfile::tempdir().unwrap();
+        let context = context(root.path());
+        decide_n(&context, 3);
+        let path = receipts_path(root.path());
+        let mut all = lines(&path);
+        all.pop();
+        write_lines(&path, &all);
+        let decision = YanaAuthorityChain.authorize_tool(&context, &call("read_file", "npm test"));
+        assert!(matches!(decision, AuthorityDecision::Deny { .. }), "the Allow must fail closed: {decision:?}");
+        assert_eq!(lines(&path).len(), 2, "nothing was appended");
+    }
+
+    #[test]
+    fn a_line_with_a_field_outside_the_schema_is_not_accepted() {
+        let root = tempfile::tempdir().unwrap();
+        decide_n(&context(root.path()), 2);
+        let path = receipts_path(root.path());
+        let mut all = lines(&path);
+        let last = all.len() - 1;
+        all[last] = all[last].replacen('}', ",\"extra\":\"smuggled\"}", 1);
+        write_lines(&path, &all);
+        assert!(codes(&check(root.path())).contains(&"unreadable_decision_line"));
+    }
+
+    #[test]
+    fn a_start_without_a_completion_and_a_completion_without_a_start_are_reported() {
+        let root = tempfile::tempdir().unwrap();
+        let context = context(root.path());
+        let (_, id) = decide(&context, "read_file");
+        record_execution_started(&context, Some(id), "read_file", "in").unwrap();
+        assert!(codes(&check(root.path())).contains(&"execution_incomplete"));
+
+        let other = tempfile::tempdir().unwrap();
+        let context = self::context(other.path());
+        let (_, id) = decide(&context, "read_file");
+        execute(&context, Some(id));
+        let path = execution_receipts_path(other.path());
+        let mut all = lines(&path);
+        all.remove(0);
+        write_lines(&path, &all);
+        assert!(codes(&check(other.path())).contains(&"execution_without_start"));
+    }
+
+    #[test]
+    fn every_legacy_line_is_bound_not_only_the_last() {
+        let root = tempfile::tempdir().unwrap();
+        let path = receipts_path(root.path());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, format!("{}\n{}\n{}\n", legacy_decision("old-1"), legacy_decision("old-2"), legacy_decision("old-3"))).unwrap();
+        decide_n(&context(root.path()), 1);
+        assert!(check(root.path()).problems.is_empty());
+        let mut all = lines(&path);
+        all[0] = all[0].replace("old-1", "old-X");
+        write_lines(&path, &all);
+        assert!(codes(&check(root.path())).contains(&"chain_broken"), "an early legacy line was edited");
     }
 
     #[test]

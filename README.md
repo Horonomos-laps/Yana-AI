@@ -22,11 +22,6 @@
 </p>
 
 <p align="center">
-  <a href="https://merx.help/shield"><img src="https://merx.help/badge/A+.svg" alt="AgentShield Security" height="20"></a>
-  <a href="https://launchindex.io/tool/yana-ai"><img src="https://launchindex.io/badge/yana-ai.svg" alt="Verified Launch on LaunchIndex" height="20"></a>
-</p>
-
-<p align="center">
   <a href="README.md"><strong>English</strong></a> ·
   <a href="README.vi.md">Tiếng Việt</a> ·
   <a href="README.ko.md">한국어</a> ·
@@ -149,7 +144,7 @@ The apps never call a model provider themselves. Studio sends every request thro
 | **[Harness adapters](adapters)** | Claude Code, Codex, Cursor and Antigravity. Enforcement strength differs per host. | ![Live, varies by host](https://img.shields.io/badge/live-varies_by_host-2e8b75) |
 | **[Knowledge layer](core/skills)** | 100 agents, 2,036 skills, commands and rules that teach agents how to work. They grant no permissions. | ![Live](https://img.shields.io/badge/-live-2e8b75) |
 | **[Yana OS](src/os)** | Local management plane: agent identity, autonomy levels, quotas, health, quarantine. | ![In development](https://img.shields.io/badge/-in_development-d97706) |
-| **[Yana Wheelbot](https://github.com/yanacuti1121/yana-wheelbot)** | Robotics platform on ESP32-S3, in its own repository. | ![Experimental](https://img.shields.io/badge/-experimental-dc2626) |
+| **[Yana Wheelbot](https://github.com/Horonomos-laps/yana-wheelbot)** | Robotics platform on ESP32-S3, in its own repository. | ![Experimental](https://img.shields.io/badge/-experimental-dc2626) |
 
 `Live` means shipped and in use. `In development` means real code exists but is not
 feature-complete. `Experimental` means opt-in and not independently verified.

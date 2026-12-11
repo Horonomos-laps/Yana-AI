@@ -2,7 +2,7 @@
   "name": "yana-ai",
   "version": "1.5.7",
   "private": true,
-  "description": "Audits your AI coding agent setup before it can damage your repo. 66 hooks · 2,036 skills · 100 agents · Claude Code + Codex compatible. Not distributed via npm — see VERSIONING.md; this file exists for local tooling (test/deploy/electron scripts, postinstall).",
+  "description": "Safety guard for AI coding agents such as Claude Code. Models propose, Yana decides.",
   "keywords": [
     "ai-agent",
     "claude-code",
@@ -20,13 +20,13 @@
   ],
   "author": "Vũ Văn Tâm <phamlongh230@gmail.com>",
   "license": "Apache-2.0",
-  "homepage": "https://yanacuti1121.github.io/yana-ai/",
+  "homepage": "https://yana.horonomos.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yanacuti1121/Yana-AI.git"
+    "url": "https://github.com/Horonomos-laps/Yana-AI.git"
   },
   "bugs": {
-    "url": "https://github.com/yanacuti1121/yana-ai/issues"
+    "url": "https://github.com/Horonomos-laps/Yana-AI/issues"
   },
   "engines": {
     "node": ">=18"

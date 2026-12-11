@@ -22,11 +22,6 @@
 </p>
 
 <p align="center">
-  <a href="https://merx.help/shield"><img src="https://merx.help/badge/A+.svg" alt="AgentShield Security" height="20"></a>
-  <a href="https://launchindex.io/tool/yana-ai"><img src="https://launchindex.io/badge/yana-ai.svg" alt="Verified Launch on LaunchIndex" height="20"></a>
-</p>
-
-<p align="center">
   <a href="README.md">English</a> ·
   <a href="README.vi.md">Tiếng Việt</a> ·
   <a href="README.ko.md">한국어</a> ·
@@ -142,7 +137,7 @@ skill 教 agent 如何工作。只有 capability 能授予行动权限。
 | **[Harness 适配器](adapters)** | Claude Code、Codex、Cursor 和 Antigravity。执行强度因宿主而异。 | ![因宿主而异](https://img.shields.io/badge/使用中-因宿主而异-2e8b75) |
 | **[知识层](core/skills)** | 教 agent 如何工作的 agent、skill、命令和规则，不授予任何权限。数量见下方目录树。 | ![使用中](https://img.shields.io/badge/-使用中-2e8b75) |
 | **[Yana OS](src/os)** | 本地管理层：agent 身份、自主级别、配额、健康状态、隔离。 | ![开发中](https://img.shields.io/badge/-开发中-d97706) |
-| **[Yana Wheelbot](https://github.com/yanacuti1121/yana-wheelbot)** | 基于 ESP32-S3 的机器人平台，位于独立仓库。 | ![实验性](https://img.shields.io/badge/-实验性-dc2626) |
+| **[Yana Wheelbot](https://github.com/Horonomos-laps/yana-wheelbot)** | 基于 ESP32-S3 的机器人平台，位于独立仓库。 | ![实验性](https://img.shields.io/badge/-实验性-dc2626) |
 
 `使用中` 表示已发布并在使用。`开发中` 表示已有真实代码但功能未完备。`实验性` 表示需手动
 启用，且未经独立验证。

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "yana-ai"
 version = "1.5.7"
-description = "Audits your AI coding agent setup before it can damage your repo. Scan first. Guard later."
+description = "Safety guard for AI coding agents such as Claude Code. Models propose, Yana decides."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
@@ -37,10 +37,10 @@ audit = ["pip-audit>=2.0"]
 presentation = ["python-pptx>=1.0.2"]
 
 [project.urls]
-Homepage    = "https://yanacuti1121.github.io/yana-ai/"
-Repository  = "https://github.com/yanacuti1121/yana-ai"
-Changelog   = "https://github.com/yanacuti1121/yana-ai/blob/main/CHANGELOG.md"
-"Bug Tracker" = "https://github.com/yanacuti1121/yana-ai/issues"
+Homepage    = "https://yana.horonomos.com"
+Repository  = "https://github.com/Horonomos-laps/Yana-AI"
+Changelog   = "https://github.com/Horonomos-laps/Yana-AI/blob/main/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/Horonomos-laps/Yana-AI/issues"
 
 [project.scripts]
 yana-ai    = "yana_ai.cli:main"

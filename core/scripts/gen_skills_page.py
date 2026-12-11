@@ -199,7 +199,7 @@ footer a:hover{{color:var(--text)}}
 <nav class="nav">
   <div class="nav-logo">🛡️ Yana AI <span>Skill Library</span></div>
   <div class="nav-links">
-    <a href="https://github.com/yanacuti1121/yana-ai">GitHub</a>
+    <a href="https://github.com/Horonomos-laps/Yana-AI">GitHub</a>
     <a href="./">Home</a>
     <a href="yana-ai-system-map.html">System Map</a>
   </div>
@@ -239,7 +239,7 @@ footer a:hover{{color:var(--text)}}
 
 <footer>
   <p>
-    <a href="https://github.com/yanacuti1121/yana-ai">Yana AI</a>
+    <a href="https://github.com/Horonomos-laps/Yana-AI">Yana AI</a>
     · v0.14.2 · Apache 2.0 · {total} skills from 5 open-source collections
   </p>
 </footer>

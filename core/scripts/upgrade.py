@@ -10,7 +10,7 @@ import sys
 import tempfile
 import urllib.request
 
-REPO       = "yanacuti1121/yana-ai"
+REPO       = "Horonomos-laps/Yana-AI"
 API_URL    = f"https://api.github.com/repos/{REPO}/releases/latest"
 CLONE_URL  = f"https://github.com/{REPO}.git"
 

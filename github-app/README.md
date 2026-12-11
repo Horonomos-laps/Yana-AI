@@ -19,7 +19,7 @@ Go to: github.com/settings/apps/new
 
 ```
 Name:              Yana AI
-Homepage URL:      https://github.com/yanacuti1121/yana-ai
+Homepage URL:      https://github.com/Horonomos-laps/Yana-AI
 Webhook URL:       https://yana-github-app.<your-subdomain>.workers.dev/webhook
 Webhook secret:    <generate a random secret>
 

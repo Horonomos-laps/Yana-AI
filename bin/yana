@@ -395,8 +395,8 @@ All commands:
   route <subcommand>      Classify a task description — simple/complex/external
   check-context <dir>     Validate context-pack directory structure
   provenance check [target] Verify ported code (core/lib/*_adapted) has vendor source + attribution
-  evidence run <cmd...>   Run a command, emit an HMAC-signed receipt as Truth Gate evidence
-  evidence verify         Verify a signed receipt from stdin
+  evidence run <cmd...>   Run a command, emit an Ed25519-signed receipt as Truth Gate evidence
+  evidence verify         Verify a signed receipt: --public-key <file> [--receipt <file>]
   observability <subcommand> Audit activity dashboard — tool-call volume, allow/deny/warn rate
   skill-quality <subcommand> Per-skill outcome ledger from real task verdicts (human-gated)
   mcp                     Program J MCP server over stdio (opt-in build, not wired into any client)

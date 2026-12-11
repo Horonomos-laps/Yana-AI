@@ -1,8 +1,8 @@
 //! Evidence metadata attached to tool results (AD-14/AD-15).
 //!
 //! Named `ToolEvidence`, not `Evidence` — `crate::evidence` already owns
-//! that name for a different, stronger guarantee (HMAC-signed command
-//! receipts for the Truth Gate, keyed by `YANA_EVIDENCE_KEY`). This type is
+//! that name for a different, stronger guarantee (Ed25519-signed command
+//! receipts for the Truth Gate). This type is
 //! weaker and deliberately so: it's descriptive metadata about what a
 //! capability call actually touched (path, size, hash, mtime), not a
 //! forgery-proof signature. Every field is either the real, freshly-observed

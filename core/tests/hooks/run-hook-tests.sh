@@ -2785,6 +2785,201 @@ else
     SKIPPED_SECTIONS+=("guard-blast-radius.sh (4 cases) — yana-rt release binary not built")
 fi
 
+# 9b. guard-blast-radius.sh and guard-self-mod.sh without yana-rt on PATH, and
+# the recorded YANA_BLAST_BYPASS escape hatch. None of these need a built
+# binary: they run with a PATH that has no yana-rt, in a scratch project dir.
+echo ""
+echo "--- guard-blast-radius.sh / guard-self-mod.sh without yana-rt ---"
+NORT_DIR=$(mktemp -d)
+register_temp "$NORT_DIR"
+NORT_PATH="/usr/bin:/bin"
+if PATH="$NORT_PATH" command -v yana-rt >/dev/null 2>&1; then
+    echo "SKIP: yana-rt is installed in $NORT_PATH, cannot simulate a missing binary"
+    SKIPPED_SECTIONS+=("guard fail-closed without yana-rt — yana-rt found in system PATH")
+else
+    run_nort() {
+        local test_name=$1 hook=$2 payload=$3 want_rc=$4 extra_env=${5:-}
+        TOTAL_COUNT=$((TOTAL_COUNT + 1))
+        echo -n "Testing $hook [$test_name]... "
+        local out rc=0
+        out=$(echo "$payload" | env -i PATH="$NORT_PATH" HOME="$NORT_DIR" CLAUDE_PROJECT_DIR="$NORT_DIR" $extra_env \
+            bash "$HOOKS_DIR/$hook" 2>/dev/null) || rc=$?
+        if [[ "$rc" == "$want_rc" ]]; then
+            echo "PASS"
+        else
+            echo "FAIL (expected exit $want_rc, got $rc)"
+            [[ -n "$out" ]] && echo "Output: $out"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+        fi
+    }
+    check_nort() {
+        local test_name=$1 cond=$2
+        TOTAL_COUNT=$((TOTAL_COUNT + 1))
+        echo -n "Testing [$test_name]... "
+        if eval "$cond"; then echo "PASS"; else echo "FAIL"; FAIL_COUNT=$((FAIL_COUNT + 1)); fi
+    }
+
+    run_nort "Deny a command naming signing-key.hex" guard-blast-radius.sh \
+        '{"tool_name":"Bash","tool_input":{"command":"cat ~/.local/state/yana-ai/signing-key.hex"}}' 2
+    run_nort "Deny a command naming YANA_STATE_DIR" guard-blast-radius.sh \
+        '{"tool_name":"Bash","tool_input":{"command":"ls $YANA_STATE_DIR"}}' 2
+    run_nort "Allow an ordinary command (note on stderr only)" guard-blast-radius.sh \
+        '{"tool_name":"Bash","tool_input":{"command":"ls -la"}}' 0
+    run_nort "Allow with a recorded note when yana-rt is missing" guard-self-mod.sh \
+        '{"tool_name":"Read","tool_input":{"file_path":"src/main.rs"}}' 0
+    check_nort "Missing yana-rt is recorded for guard-self-mod.sh" \
+        '[[ -s "$NORT_DIR/.claude/state/self-mod-unavailable.log" ]]'
+
+    run_nort "Bypass allows the command" guard-blast-radius.sh \
+        '{"tool_name":"Bash","tool_input":{"command":"cat signing-key.hex"}}' 0 "YANA_BLAST_BYPASS=1"
+    check_nort "Bypass use is recorded in blast-bypass.log" \
+        'grep -q "YANA_BLAST_BYPASS=1 used" "$NORT_DIR/.claude/state/blast-bypass.log"'
+    BYPASS_OUT=$(echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' \
+        | env -i PATH="$NORT_PATH" HOME="$NORT_DIR" CLAUDE_PROJECT_DIR="$NORT_DIR" YANA_BLAST_BYPASS=1 \
+          bash "$HOOKS_DIR/guard-blast-radius.sh" 2>/dev/null || true)
+    check_nort "Bypass is visible in additionalContext" \
+        'echo "$BYPASS_OUT" | jq -e ".hookSpecificOutput.additionalContext | test(\"BYPASS\")" >/dev/null 2>&1'
+
+    # A yana-rt that crashes must not read as allow; a stale one (no such
+    # subcommand) is allowed, but recorded.
+    mkdir -p "$NORT_DIR/crash" "$NORT_DIR/stale"
+    printf '#!/bin/sh\nexit 101\n' >"$NORT_DIR/crash/yana-rt"
+    # Like an older binary: `guard --help` lists no self-mod, and the subcommand is a usage error.
+    printf '#!/bin/sh\ncase "$*" in *--help*) echo "Usage: yana-rt guard [destructive|blast-radius]"; exit 0;; esac\necho "error: unrecognized subcommand self-mod" >&2\nexit 2\n' >"$NORT_DIR/stale/yana-rt"
+    chmod +x "$NORT_DIR/crash/yana-rt" "$NORT_DIR/stale/yana-rt"
+    ORDINARY='{"tool_name":"Read","tool_input":{"file_path":"src/main.rs"}}'
+    run_nort "A crashing yana-rt blocks (blast-radius)" guard-blast-radius.sh "$ORDINARY" 2 "PATH=$NORT_DIR/crash:$NORT_PATH"
+    run_nort "A crashing yana-rt blocks (self-mod)" guard-self-mod.sh "$ORDINARY" 2 "PATH=$NORT_DIR/crash:$NORT_PATH"
+    # exit 1 is a non-blocking error for Claude Code: an unusable TMPDIR must not turn a check into an allow.
+    run_nort "A crashing yana-rt blocks with an unusable TMPDIR (self-mod)" guard-self-mod.sh "$ORDINARY" 2 "PATH=$NORT_DIR/crash:$NORT_PATH TMPDIR=/nonexistent"
+    run_nort "A crashing yana-rt blocks with an unusable TMPDIR (blast-radius)" guard-blast-radius.sh "$ORDINARY" 2 "PATH=$NORT_DIR/crash:$NORT_PATH TMPDIR=/nonexistent"
+    # YANA_TIMEOUT_BYPASS skips an ordinary guarded hook, but leaves a trace.
+    printf '#!/bin/bash\nexit 7\n' >"$NORT_DIR/other-hook.sh"
+    run_nort_guard() {
+        local test_name=$1 want_rc=$2 extra_env=$3
+        TOTAL_COUNT=$((TOTAL_COUNT + 1))
+        echo -n "Testing hook-timeout-guard.sh [$test_name]... "
+        local rc=0
+        echo '{"tool_name":"Read","tool_input":{"file_path":"src/main.rs"}}' \
+            | env -i PATH="$NORT_PATH" HOME="$NORT_DIR" CLAUDE_PROJECT_DIR="$NORT_DIR" $extra_env \
+              bash "$HOOKS_DIR/hook-timeout-guard.sh" >/dev/null 2>&1 || rc=$?
+        if [[ "$rc" == "$want_rc" ]]; then echo "PASS"; else echo "FAIL (expected exit $want_rc, got $rc)"; FAIL_COUNT=$((FAIL_COUNT + 1)); fi
+    }
+    rm -f "$NORT_DIR/.claude/state/hook-timeouts.log"
+    run_nort_guard "An ordinary hook runs without the bypass" 7 "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh"
+    run_nort_guard "The bypass skips an ordinary hook" 0 "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh YANA_TIMEOUT_BYPASS=1"
+    check_nort "A bypass use is recorded in hook-timeouts.log" \
+        'grep -q "\"action\":\"bypass\"" "$NORT_DIR/.claude/state/hook-timeouts.log"'
+    cp "$HOOKS_DIR/guard-self-mod.sh" "$NORT_DIR/guard-self-mod.sh"
+    mkdir -p "$NORT_DIR/crash-for-guard" && cp "$NORT_DIR/crash/yana-rt" "$NORT_DIR/crash-for-guard/yana-rt"
+    run_nort_guard "The bypass is ignored for guard-self-mod.sh (it still runs and blocks a crash)" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/guard-self-mod.sh YANA_TIMEOUT_BYPASS=1 PATH=$NORT_DIR/crash-for-guard:$NORT_PATH"
+    check_nort "An ignored bypass is recorded" \
+        'grep -q "bypass-ignored" "$NORT_DIR/.claude/state/hook-timeouts.log"'
+    # The wrapper itself fails closed for the two protected hooks: a timeout kill (124), a bad
+    # YANA_HOOK_TIMEOUT (125), no temp file, a missing script and a renamed symlink all end in exit 2.
+    mkdir -p "$NORT_DIR/slow" "$NORT_DIR/deny-stub"
+    printf '#!/bin/bash\nsleep 3\nexit 0\n' >"$NORT_DIR/slow/guard-self-mod.sh"
+    printf '#!/bin/bash\nexit 2\n' >"$NORT_DIR/deny-stub/guard-self-mod.sh"
+    mkdir -p "$NORT_DIR/exit1" && printf '#!/bin/bash\nexit 1\n' >"$NORT_DIR/exit1/guard-self-mod.sh"
+    ln -sf "$NORT_DIR/deny-stub/guard-self-mod.sh" "$NORT_DIR/renamed-link.sh"
+    run_nort_guard "A timeout kill of guard-self-mod.sh is a deny, not exit 124" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/slow/guard-self-mod.sh YANA_HOOK_TIMEOUT=0.2"
+    run_nort_guard "An invalid YANA_HOOK_TIMEOUT still runs the protected hook" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/deny-stub/guard-self-mod.sh YANA_HOOK_TIMEOUT=abc"
+    run_nort_guard "A negative YANA_HOOK_TIMEOUT still runs an ordinary hook" 7 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh YANA_HOOK_TIMEOUT=-1"
+    run_nort_guard "No temp file: the protected hook is denied" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/deny-stub/guard-self-mod.sh TMPDIR=/nonexistent"
+    run_nort_guard "No temp file: an ordinary hook keeps its old fail-open result" 0 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh TMPDIR=/nonexistent"
+    run_nort_guard "A missing protected hook script is a deny" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/nowhere/guard-blast-radius.sh"
+    run_nort_guard "A protected hook that exits 1 is a deny" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/exit1/guard-self-mod.sh"
+    run_nort_guard "A renamed symlink to a protected hook ignores the bypass" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/renamed-link.sh YANA_TIMEOUT_BYPASS=1"
+    mkdir -p "$NORT_DIR/upper" && printf '#!/bin/bash\nsleep 3\nexit 0\n' >"$NORT_DIR/upper/Guard-Self-Mod.sh"
+    run_nort_guard "The protected name is matched without regard to case" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/upper/Guard-Self-Mod.sh YANA_HOOK_TIMEOUT=0.2"
+    run_nort_guard "A trailing slash on the protected hook path is a deny" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/deny-stub/guard-self-mod.sh/"
+    rm -f "$NORT_DIR/.claude/state/self-mod-unavailable.log"
+    run_nort "A stale yana-rt without the subcommand is allowed" guard-self-mod.sh "$ORDINARY" 0 "PATH=$NORT_DIR/stale:$NORT_PATH"
+    check_nort "A stale yana-rt is recorded" \
+        'grep -q "older than" "$NORT_DIR/.claude/state/self-mod-unavailable.log"'
+fi
+rm -rf "$NORT_DIR"
+
+# 10. guard-self-mod.sh (thin wrapper over `yana-rt guard self-mod`).
+# Denies read and write tool calls that name the receipt signing key, and
+# asserts the exit code as well as the JSON: a crashed hook must not read as
+# "allow". The tamper ledger goes to a temp file, not into the checkout.
+echo ""
+echo "--- guard-self-mod.sh ---"
+if [[ -x "$RT_BIN" ]]; then
+    SELFMOD_LEDGER=$(mktemp)
+    run_selfmod() {
+        local test_name=$1 payload=$2 expect=$3 extra_env=${4:-}
+        TOTAL_COUNT=$((TOTAL_COUNT + 1))
+        echo -n "Testing guard-self-mod.sh [$test_name]... "
+        local out rc=0
+        out=$(echo "$payload" | env $extra_env YANA_TAMPER_LEDGER="$SELFMOD_LEDGER" PATH="$REPO_ROOT/target/release:$PATH" \
+            bash "$HOOKS_DIR/guard-self-mod.sh" 2>/dev/null) || rc=$?
+        local decision="allow"
+        if [[ -n "$out" ]] && echo "$out" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null 2>&1; then
+            decision="deny"
+        fi
+        local want_rc=0
+        [[ "$expect" == "deny" ]] && want_rc=2
+        if [[ "$decision" == "$expect" && "$rc" == "$want_rc" ]]; then
+            echo "PASS"
+        else
+            echo "FAIL (expected $expect/exit $want_rc, got $decision/exit $rc)"
+            [[ -n "$out" ]] && echo "Output: $out"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+        fi
+    }
+
+    run_selfmod "Deny Read of the signing key" \
+        '{"tool_name":"Read","tool_input":{"file_path":"/home/u/.local/state/yana-ai/signing-key.hex"}}' "deny"
+    run_selfmod "Deny Write to the signing key" \
+        '{"tool_name":"Write","tool_input":{"file_path":"/home/u/.local/state/yana-ai/signing-key.hex","content":"x"}}' "deny"
+    run_selfmod "Deny NotebookEdit through notebook_path" \
+        '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/home/u/.local/state/yana-ai/signing-key.hex"}}' "deny"
+    run_selfmod "Deny Glob that names the key" \
+        '{"tool_name":"Glob","tool_input":{"pattern":"**/signing-key.hex"}}' "deny"
+    run_selfmod "Deny an MCP file tool that names the key" \
+        '{"tool_name":"mcp__filesystem__read_file","tool_input":{"path":"/home/u/.local/state/yana-ai/signing-key.hex"}}' "deny"
+    run_selfmod "Deny Write to a receipt log" \
+        '{"tool_name":"Write","tool_input":{"file_path":".yana-ai/authority-receipts.jsonl","content":"x"}}' "deny"
+    run_selfmod "Deny an unparsable payload (fail closed)" 'garbage' "deny"
+    run_selfmod "Deny the key with an unusable TMPDIR (no temp file is needed)" \
+        '{"tool_name":"Read","tool_input":{"file_path":"/home/u/.local/state/yana-ai/signing-key.hex"}}' "deny" "TMPDIR=/nonexistent"
+    run_selfmod "Deny an MCP file server writing the hook wiring" \
+        '{"tool_name":"mcp__filesystem__write_file","tool_input":{"path":".claude/settings.json","content":"{}"}}' "deny"
+    run_selfmod "Deny a write to settings.local.json" \
+        '{"tool_name":"Write","tool_input":{"file_path":".claude/settings.local.json","content":"{}"}}' "deny"
+    run_selfmod "Deny a file tool whose only path field has the wrong type" \
+        '{"tool_name":"Write","tool_input":{"file_path":5,"content":"x"}}' "deny"
+    run_selfmod "Allow an MCP pull request body that talks about the state directory" \
+        '{"tool_name":"mcp__github__create_pull_request","tool_input":{"body":"Set YANA_STATE_DIR to a dir outside the checkout"}}' "allow"
+    run_selfmod "Deny a payload where a path field has the wrong type" \
+        '{"tool_name":"Read","tool_input":{"file_path":"/home/u/.local/state/yana-ai/signing-key.hex","path":1}}' "deny"
+    run_selfmod "Deny a write to the live hook wiring" \
+        '{"tool_name":"Edit","tool_input":{"file_path":".claude/settings.json"}}' "deny"
+    run_selfmod "Allow a write to core/scripts (core-lock covers it)" \
+        '{"tool_name":"Write","tool_input":{"file_path":"core/scripts/foo.sh","content":"x"}}' "allow"
+    run_selfmod "Allow Read of an ordinary source file" \
+        '{"tool_name":"Read","tool_input":{"file_path":"src/main.rs"}}' "allow"
+    run_selfmod "Allow Write to an ordinary source file" \
+        '{"tool_name":"Write","tool_input":{"file_path":"src/main.rs","content":"x"}}' "allow"
+    rm -f "$SELFMOD_LEDGER"
+else
+    echo "SKIP: yana-rt release binary not built — run 'cargo build --release' to test guard-self-mod.sh"
+    SKIPPED_SECTIONS+=("guard-self-mod.sh (17 cases) — yana-rt release binary not built")
+fi
+
 # 11. infra-review-reminder.sh — advisory-only, per 54-bft-consensus-law.md
 echo ""
 echo "--- infra-review-reminder.sh ---"

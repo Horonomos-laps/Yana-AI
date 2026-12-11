@@ -56,8 +56,8 @@
 <table>
   <tr>
     <td align="center" width="20%"><h3>46</h3><sub>运行时子命令<br>单个 Rust 二进制</sub></td>
-    <td align="center" width="20%"><h3>66</h3><sub>工具调用 hook<br>Pre、Post 与 Stop</sub></td>
-    <td align="center" width="20%"><h3>296</h3><sub>核心文件<br>以 SHA-256 锁定</sub></td>
+    <td align="center" width="20%"><h3>67</h3><sub>工具调用 hook<br>Pre、Post 与 Stop</sub></td>
+    <td align="center" width="20%"><h3>303</h3><sub>核心文件<br>以 SHA-256 锁定</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>专业 agent</sub></td>
     <td align="center" width="20%"><h3>2,036</h3><sub>工作知识 skill，<br>不授予权限</sub></td>
   </tr>
@@ -152,13 +152,13 @@ skill 教 agent 如何工作。只有 capability 能授予行动权限。
 
 ```text
 core/
-├── hooks/    # 66 个 PreToolUse / PostToolUse / Stop hook，实际运行哪些由 settings.json 决定
+├── hooks/    # 67 个 PreToolUse / PostToolUse / Stop hook，实际运行哪些由 settings.json 决定
 ├── rules/    # 71 条规则，大多是 agent 自行遵循的指引，hook 只强制执行其中一部分
 ├── agents/   # 100 个专业 agent
 ├── skills/   # 2,036 个 skill
 ├── commands/ # 170 个 Claude Code 斜杠命令
 └── config/
-    └── core-lock.json    # SHA-256 清单，锁定 296 个核心文件
+    └── core-lock.json    # SHA-256 清单，锁定 303 个核心文件
 ```
 
 ## 内部结构

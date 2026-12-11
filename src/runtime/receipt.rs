@@ -25,12 +25,12 @@
 //! `concurrent_appends_preserve_every_json_line` test already proves for
 //! this exact append pattern under real thread concurrency.
 //!
-//! Recording is best-effort: a receipt-write failure (disk full, permission
-//! denied) is logged and swallowed, never propagated into the authority
-//! decision itself. Letting an observability-write failure flip or block a
-//! real authorization would turn a logging outage into either a denial of
-//! service or, worse, a bypass if ever mis-wired — the receipt is evidence
-//! *about* the decision, not part of the decision.
+//! Recording fails closed: an `Allow` whose receipt cannot be signed and
+//! written is turned into a `Deny` by `authority::recorded`, and a tool
+//! whose execution receipt cannot be written stops the turn with
+//! `TurnError::ReceiptFailed`. A grant of power with no signed record is
+//! the "invisible grant" this log exists to prevent. A failed write for a
+//! `Deny` or an approval request is only warned about: it grants nothing.
 //!
 //! Known, honestly-documented limitation: `policy_snapshot` is always
 //! `None` today. No policy-versioning or policy-hash primitive exists yet
@@ -40,16 +40,31 @@
 //! the schema now so a future policy-versioning primitive only needs to
 //! populate it, not add a new receipt field and migrate every existing
 //! receipt reader.
+//!
+//! Signing and chaining (v2). Every record written now carries `seq`, `prev_hash`,
+//! `key_id` and `sig`. `sig` is an Ed25519 signature over the record's canonical bytes
+//! (`signing_bytes`, independent of JSON formatting) and `prev_hash` is the SHA-256 of the
+//! previous line exactly as stored, so deleting, reordering or inserting a line breaks the
+//! chain at that point. Each log is its own chain. Lines written before this existed have
+//! no `sig`; they are "legacy": readable, never reported as verified. The appender holds an
+//! exclusive lock on the log while it reads the previous line and writes the next one, so
+//! concurrent writers cannot fork the chain. If no signing key is available the record is
+//! NOT written (an unsigned line in the middle of a chain would look the same as tampering);
+//! a warning goes to stderr. Cutting off the END of a log cannot be detected from the log
+//! alone; `authority verify` prints the head (`seq` and hash) so it can be pinned somewhere
+//! the writer cannot reach. See `docs/RECEIPT-SIGNING.md`.
 
+use super::checkpoint;
+use crate::evidence::signing::{self, Canonical, Signer};
 use crate::runtime::authority::{AuthorityDecision, AuthorityLayer};
 use crate::runtime::TurnContext;
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -63,6 +78,7 @@ pub(crate) enum ReceiptDecision {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct AuthorityDecisionReceipt {
     pub decision_id: String,
     /// Correlates every capability decision made within one logical turn
@@ -89,55 +105,343 @@ pub(crate) struct AuthorityDecisionReceipt {
     /// Always `None` today — see the module doc's "Known limitation".
     pub policy_snapshot: Option<String>,
     pub timestamp: DateTime<Utc>,
+    /// Chain and signature fields (v2). `None` on legacy lines written before signing existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prev_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sig: Option<String>,
+}
+
+// ── signed, chained append (v2) ─────────────────────────────────────────
+
+/// `prev_hash` of the first record in a log that has no earlier line.
+pub(crate) const GENESIS_PREV_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+const DECISION_DOMAIN: &str = "YANA-AUTHORITY-DECISION v2";
+const EXECUTION_DOMAIN: &str = "YANA-AUTHORITY-EXECUTION v2";
+/// Longest line the tail reader will look for (entries are capped at 64 KiB).
+const TAIL_WINDOW_BYTES: u64 = 2 * MAX_RECEIPT_ENTRY_BYTES as u64;
+
+/// What the appender and the verifier both need from a record type.
+pub(crate) trait ChainedRecord: Serialize + serde::de::DeserializeOwned {
+    fn chain(&self) -> ChainFields<'_>;
+    fn set_chain(&mut self, seq: u64, prev_hash: String, key_id: String);
+    fn set_sig(&mut self, sig: String);
+    /// Canonical bytes covered by the signature. Requires `seq`, `prev_hash` and `key_id`.
+    fn signing_bytes(&self) -> Vec<u8>;
+}
+
+pub(crate) struct ChainFields<'a> {
+    pub seq: Option<u64>,
+    pub prev_hash: Option<&'a str>,
+    pub key_id: Option<&'a str>,
+    pub sig: Option<&'a str>,
+}
+
+fn time_text(time: &DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Nanos, true)
+}
+
+fn chain_part(canonical: Canonical, seq: Option<u64>, prev_hash: Option<&str>, key_id: Option<&str>) -> Canonical {
+    canonical
+        .optional("seq", seq.map(|n| n.to_string()).as_deref())
+        .optional("prev_hash", prev_hash)
+        .optional("key_id", key_id)
+}
+
+impl ReceiptDecision {
+    fn as_str(&self) -> &'static str {
+        match self {
+            ReceiptDecision::Allow => "Allow",
+            ReceiptDecision::Deny => "Deny",
+            ReceiptDecision::HumanApprovalRequired => "HumanApprovalRequired",
+        }
+    }
+}
+
+impl ExecutionOutcome {
+    fn as_str(&self) -> &'static str {
+        match self {
+            ExecutionOutcome::Started => "Started",
+            ExecutionOutcome::Success => "Success",
+            ExecutionOutcome::Error => "Error",
+        }
+    }
+}
+
+impl ChainedRecord for AuthorityDecisionReceipt {
+    fn chain(&self) -> ChainFields<'_> {
+        ChainFields { seq: self.seq, prev_hash: self.prev_hash.as_deref(), key_id: self.key_id.as_deref(), sig: self.sig.as_deref() }
+    }
+    fn set_chain(&mut self, seq: u64, prev_hash: String, key_id: String) {
+        self.seq = Some(seq);
+        self.prev_hash = Some(prev_hash);
+        self.key_id = Some(key_id);
+    }
+    fn set_sig(&mut self, sig: String) {
+        self.sig = Some(sig);
+    }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let canonical = Canonical::new(DECISION_DOMAIN)
+            .text("decision_id", &self.decision_id)
+            .text("turn_id", &self.turn_id)
+            .text("subject", &self.subject)
+            .text("capability", &self.capability)
+            .text("workspace", &self.workspace.to_string_lossy())
+            .text("decision", self.decision.as_str())
+            .text("authority", &self.authority)
+            .text("reason", &self.reason)
+            .optional("lease_id", self.lease_id.as_deref())
+            .optional("policy_snapshot", self.policy_snapshot.as_deref())
+            .text("timestamp", &time_text(&self.timestamp));
+        chain_part(canonical, self.seq, self.prev_hash.as_deref(), self.key_id.as_deref()).finish()
+    }
+}
+
+impl ChainedRecord for ExecutionReceipt {
+    fn chain(&self) -> ChainFields<'_> {
+        ChainFields { seq: self.seq, prev_hash: self.prev_hash.as_deref(), key_id: self.key_id.as_deref(), sig: self.sig.as_deref() }
+    }
+    fn set_chain(&mut self, seq: u64, prev_hash: String, key_id: String) {
+        self.seq = Some(seq);
+        self.prev_hash = Some(prev_hash);
+        self.key_id = Some(key_id);
+    }
+    fn set_sig(&mut self, sig: String) {
+        self.sig = Some(sig);
+    }
+    fn signing_bytes(&self) -> Vec<u8> {
+        let canonical = Canonical::new(EXECUTION_DOMAIN)
+            .text("invocation_id", &self.invocation_id)
+            .optional("authority_decision_id", self.authority_decision_id.as_deref())
+            .text("turn_id", &self.turn_id)
+            .text("subject", &self.subject)
+            .text("capability_id", &self.capability_id)
+            .text("workspace", &self.workspace.to_string_lossy())
+            .text("input_hash", &self.input_hash)
+            .optional("output_hash", self.output_hash.as_deref())
+            .text("started_at", &time_text(&self.started_at))
+            .text("completed_at", &time_text(&self.completed_at))
+            .text("outcome", self.outcome.as_str());
+        chain_part(canonical, self.seq, self.prev_hash.as_deref(), self.key_id.as_deref()).finish()
+    }
+}
+
+/// The last non-empty line of the log and whether the file ends with a line feed.
+struct Tail {
+    last_line: Vec<u8>,
+    ends_with_lf: bool,
+}
+
+fn read_tail(file: &mut fs::File) -> Result<Option<Tail>> {
+    let len = file.metadata()?.len();
+    if len == 0 {
+        return Ok(None);
+    }
+    let start = len.saturating_sub(TAIL_WINDOW_BYTES);
+    file.seek(SeekFrom::Start(start))?;
+    let mut window = Vec::with_capacity((len - start) as usize);
+    file.read_to_end(&mut window)?;
+    let ends_with_lf = window.last() == Some(&b'\n');
+    let mut end = window.len();
+    // The verifier skips blank lines, so the tail is the last line that is not blank.
+    loop {
+        while end > 0 && window[end - 1] == b'\n' {
+            end -= 1;
+        }
+        // `str::lines`, which the verifier uses, drops a CR before the LF; hash the same bytes.
+        if end > 0 && window[end - 1] == b'\r' {
+            end -= 1;
+        }
+        if end == 0 {
+            return Ok(None);
+        }
+        let begin = window[..end].iter().rposition(|b| *b == b'\n').map(|i| i + 1);
+        let line = &window[begin.unwrap_or(0)..end];
+        if !is_blank_line(line) {
+            return match begin {
+                Some(_) => Ok(Some(Tail { last_line: line.to_vec(), ends_with_lf })),
+                // No line feed in the whole window: either a single short line (window starts at 0)
+                // or a line longer than any we write.
+                None if start == 0 => Ok(Some(Tail { last_line: line.to_vec(), ends_with_lf })),
+                None => bail!("the last line of the log is longer than any record this version writes"),
+            };
+        }
+        match begin {
+            Some(b) => end = b,
+            None if start == 0 => return Ok(None),
+            None => bail!("the last line of the log is longer than any record this version writes"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SeqOnly {
+    seq: Option<u64>,
+}
+
+/// Domain tag of the digest that binds every legacy line to the first signed record.
+const LEGACY_PREFIX_DOMAIN: &str = "YANA-LEGACY-PREFIX v2";
+
+/// `prev_hash` of the first signed record after `line_hashes` (the SHA-256 of each legacy
+/// line, in order). Binds the whole legacy prefix, not only its last line. With no legacy
+/// lines it is the genesis value.
+pub(crate) fn legacy_prefix_digest(line_hashes: &[String]) -> String {
+    if line_hashes.is_empty() {
+        return GENESIS_PREV_HASH.to_string();
+    }
+    signing::sha256_hex(format!("{LEGACY_PREFIX_DOMAIN}\n{}", line_hashes.join("\n")).as_bytes())
+}
+
+fn legacy_digest_of_file(file: &mut fs::File) -> Result<String> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text).context("cannot read the log to bind its legacy lines")?;
+    let hashes: Vec<String> = text
+        .split(|b| *b == b'\n')
+        .filter(|line| !is_blank_line(line))
+        // The verifier reads lines with `str::lines`, which drops a CR before the LF.
+        .map(|line| signing::sha256_hex(line.strip_suffix(b"\r").unwrap_or(line)))
+        .collect();
+    Ok(legacy_prefix_digest(&hashes))
+}
+
+/// A line the verifier skips: `str::trim` empties it (any Unicode whitespace, and a CR).
+fn is_blank_line(line: &[u8]) -> bool {
+    String::from_utf8_lossy(line).trim().is_empty()
+}
+
+/// The last line of the log that parses and carries a `seq`, or `None`.
+fn last_signed_line(file: &mut fs::File) -> Result<Option<Vec<u8>>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut text = Vec::new();
+    file.read_to_end(&mut text).context("cannot read the log to find its last record")?;
+    Ok(text
+        .split(|b| *b == b'\n')
+        .rfind(|line| serde_json::from_slice::<TailFields>(line).is_ok_and(|f| f.seq.is_some()))
+        .map(<[u8]>::to_vec))
+}
+
+#[derive(Deserialize)]
+struct TailFields {
+    seq: Option<u64>,
+    prev_hash: Option<String>,
+}
+
+/// Highest `seq` found by reading the whole log; only used when the last line is unreadable.
+fn scan_for_last_seq(file: &mut fs::File) -> Result<Option<u64>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut text = String::new();
+    file.read_to_string(&mut text).context("cannot read the log to recover its sequence number")?;
+    Ok(text.lines().filter_map(|line| serde_json::from_str::<SeqOnly>(line).ok()).filter_map(|s| s.seq).next_back())
+}
+
+/// The sequence number after `seq`. A log that reached `u64::MAX` is refused, not wrapped.
+fn next_seq(seq: u64) -> Result<u64> {
+    seq.checked_add(1).context("the log's sequence number cannot go higher")
+}
+
+/// Position of the next record: `(seq, prev_hash)`.
+fn next_position(file: &mut fs::File, tail: &Option<Tail>) -> Result<(u64, String)> {
+    let Some(tail) = tail else {
+        return Ok((0, GENESIS_PREV_HASH.to_string()));
+    };
+    let mut prev_hash = signing::sha256_hex(&tail.last_line);
+    let seq = match serde_json::from_slice::<SeqOnly>(&tail.last_line) {
+        Ok(SeqOnly { seq: Some(seq) }) => next_seq(seq)?,
+        Ok(SeqOnly { seq: None }) => {
+            // Legacy last line: the signed chain starts here and binds the whole legacy prefix.
+            prev_hash = legacy_digest_of_file(file)?;
+            0
+        }
+        Err(_) => scan_for_last_seq(file)?.map(next_seq).transpose()?.unwrap_or(0),
+    };
+    Ok((seq, prev_hash))
+}
+
+/// Does `line` parse as a `T` and carry a signature by `signer`'s key that verifies?
+fn tail_is_signed_by<T: ChainedRecord>(line: &[u8], signer: &Signer) -> bool {
+    let Ok(record) = serde_json::from_slice::<T>(line) else { return false };
+    let fields = record.chain();
+    match (fields.sig, fields.key_id) {
+        (Some(sig), Some(key_id)) if key_id == signer.key_id() => {
+            signing::verify_hex(&signer.public_key(), &record.signing_bytes(), sig).is_ok()
+        }
+        _ => false,
+    }
+}
+
+/// Signs `record`, links it to the previous line and appends it, all under an exclusive
+/// lock. Opens the file with `O_APPEND`, `O_NOFOLLOW` and mode 0600 as the old appenders did.
+pub(crate) fn append_signed<T: ChainedRecord>(path: &Path, label: &str, mut record: T) -> Result<()> {
+    let signer: Signer = signing::load_or_create_signer()
+        .with_context(|| format!("cannot sign the {label}; it was not recorded"))?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {label} directory {}", parent.display()))?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.create(true).read(true).append(true);
+    #[cfg(unix)]
+    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    let mut file = options
+        .open(path)
+        .with_context(|| format!("cannot open {label} log {}", path.display()))?;
+    if !file.metadata()?.is_file() {
+        bail!("{label} log must be a regular file: {}", path.display());
+    }
+    file.lock().with_context(|| format!("cannot lock {label} log {}", path.display()))?;
+
+    let tail = read_tail(&mut file)?;
+    // The checkpoint is compared with the last line that can be read: a torn last line from a
+    // crash must not lock the log for good.
+    let readable_tail: Option<Vec<u8>> = match &tail {
+        Some(t) if serde_json::from_slice::<TailFields>(&t.last_line).is_ok() => Some(t.last_line.clone()),
+        Some(_) => last_signed_line(&mut file)?,
+        None => None,
+    };
+    let tail_hash = readable_tail.as_ref().map(|line| signing::sha256_hex(line));
+    let tail_fields = readable_tail.as_ref().and_then(|line| serde_json::from_slice::<TailFields>(line).ok());
+    let tail_info = tail_hash.as_deref().map(|hash| checkpoint::TailInfo {
+        seq: tail_fields.as_ref().and_then(|f| f.seq),
+        hash,
+        prev_hash: tail_fields.as_ref().and_then(|f| f.prev_hash.as_deref()),
+        signature_ok: readable_tail.as_ref().is_some_and(|line| tail_is_signed_by::<T>(line, &signer)),
+    });
+    checkpoint::check_before_append(checkpoint::read(path)?.as_ref(), tail_info.as_ref())
+        .with_context(|| format!("{label} not recorded"))?;
+    let (seq, prev_hash) = next_position(&mut file, &tail)?;
+    record.set_chain(seq, prev_hash, signer.key_id().to_string());
+    let sig = signer.sign_hex(&record.signing_bytes());
+    record.set_sig(sig);
+
+    let mut line = Vec::new();
+    // A torn last line (no line feed) must not run into ours.
+    if tail.as_ref().is_some_and(|t| !t.ends_with_lf) {
+        line.push(b'\n');
+    }
+    line.extend_from_slice(&serde_json::to_vec(&record).with_context(|| format!("cannot serialize {label}"))?);
+    line.push(b'\n');
+    if line.len() > MAX_RECEIPT_ENTRY_BYTES {
+        bail!("{label} exceeds {MAX_RECEIPT_ENTRY_BYTES} byte limit");
+    }
+    file.seek(SeekFrom::End(0))?;
+    file.write_all(&line)
+        .with_context(|| format!("cannot append {label} log {}", path.display()))?;
+    // `sync_all`, not `flush`: a record that is reported as written must survive a crash.
+    file.sync_all().with_context(|| format!("cannot sync {label} log {}", path.display()))?;
+    // The record is on disk. If the checkpoint cannot follow, report it: the log is then one
+    // record ahead, which the next append accepts, and the caller treats this as not recorded.
+    let appended = &line[usize::from(line.first() == Some(&b'\n'))..line.len() - 1];
+    checkpoint::write(path, &checkpoint::Checkpoint { seq, hash: signing::sha256_hex(appended) })
+        .with_context(|| format!("{label} written but its checkpoint could not be saved"))
 }
 
 pub(super) fn receipts_path(root: &Path) -> PathBuf {
     root.join(".yana-ai").join("authority-receipts.jsonl")
-}
-
-fn append_receipt_at(root: &Path, receipt: &AuthorityDecisionReceipt) -> Result<()> {
-    let path = receipts_path(root);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "cannot create authority receipt directory {}",
-                parent.display()
-            )
-        })?;
-    }
-    let mut line =
-        serde_json::to_vec(receipt).context("cannot serialize authority decision receipt")?;
-    line.push(b'\n');
-    if line.len() > MAX_RECEIPT_ENTRY_BYTES {
-        bail!(
-            "authority decision receipt exceeds {} byte limit",
-            MAX_RECEIPT_ENTRY_BYTES
-        );
-    }
-    let mut options = fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    let mut file = options
-        .open(&path)
-        .with_context(|| format!("cannot open authority receipt log {}", path.display()))?;
-    if !file.metadata()?.is_file() {
-        bail!(
-            "authority receipt log must be a regular file: {}",
-            path.display()
-        );
-    }
-    let written = file
-        .write(&line)
-        .with_context(|| format!("cannot append authority receipt log {}", path.display()))?;
-    if written != line.len() {
-        bail!(
-            "short authority receipt append at {}: wrote {written} of {} bytes",
-            path.display(),
-            line.len()
-        );
-    }
-    Ok(())
 }
 
 /// Reads every receipt ever appended for `root`, oldest first. Malformed
@@ -175,8 +479,8 @@ fn decision_shape(decision: &AuthorityDecision) -> (ReceiptDecision, AuthorityLa
     }
 }
 
-/// Builds and appends the receipt for one capability decision. Best-effort:
-/// a write failure is logged to stderr and swallowed — see the module doc.
+/// Builds and appends the receipt for one capability decision. A write
+/// failure is returned; see the module doc for what callers do with it.
 ///
 /// `decision_id` is generated by the caller (`capability_decision`), not
 /// here — an `Allow` needs to carry the *same* id both in its own return
@@ -190,7 +494,7 @@ pub(crate) fn record(
     capability: &str,
     decision: &AuthorityDecision,
     lease_id: Option<String>,
-) {
+) -> Result<()> {
     let (receipt_decision, authority, reason) = decision_shape(decision);
     let subject = context
         .agent_id
@@ -208,10 +512,12 @@ pub(crate) fn record(
         lease_id,
         policy_snapshot: None,
         timestamp: Utc::now(),
+        seq: None,
+        prev_hash: None,
+        key_id: None,
+        sig: None,
     };
-    if let Err(error) = append_receipt_at(&context.session.repo_root, &receipt) {
-        eprintln!("[yana-rt] warning: could not record authority decision receipt: {error:#}");
-    }
+    append_signed(&receipts_path(&context.session.repo_root), "authority decision receipt", receipt)
 }
 
 /// `yana-rt authority receipts` — a receipt log a human never reads is the
@@ -271,6 +577,7 @@ pub fn cmd_authority_executions(last: Option<usize>, json: bool) -> Result<()> {
     }
     for receipt in &receipts {
         let outcome_label = match receipt.outcome {
+            ExecutionOutcome::Started => "STARTED",
             ExecutionOutcome::Success => "SUCCESS",
             ExecutionOutcome::Error => "ERROR",
         };
@@ -303,15 +610,17 @@ pub fn cmd_authority_executions(last: Option<usize>, json: bool) -> Result<()> {
 // warns against ("a large new subsystem before the data feeding it is
 // trustworthy") — so it isn't built here.
 
-const MAX_EXECUTION_RECEIPT_ENTRY_BYTES: usize = 64 * 1024;
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) enum ExecutionOutcome {
+    /// Written, signed and durable BEFORE the tool runs. A log that ends in a
+    /// `Started` with no completion means the tool may have run unrecorded.
+    Started,
     Success,
     Error,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ExecutionReceipt {
     pub invocation_id: String,
     /// Links back to the `AuthorityDecisionReceipt` that permitted this
@@ -337,6 +646,15 @@ pub(crate) struct ExecutionReceipt {
     pub started_at: DateTime<Utc>,
     pub completed_at: DateTime<Utc>,
     pub outcome: ExecutionOutcome,
+    /// Chain and signature fields (v2). `None` on legacy lines written before signing existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prev_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sig: Option<String>,
 }
 
 pub(super) fn execution_receipts_path(root: &Path) -> PathBuf {
@@ -344,55 +662,7 @@ pub(super) fn execution_receipts_path(root: &Path) -> PathBuf {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    hasher.finalize().iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn append_execution_receipt_at(root: &Path, receipt: &ExecutionReceipt) -> Result<()> {
-    let path = execution_receipts_path(root);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| {
-            format!(
-                "cannot create execution receipt directory {}",
-                parent.display()
-            )
-        })?;
-    }
-    let mut line =
-        serde_json::to_vec(receipt).context("cannot serialize execution receipt")?;
-    line.push(b'\n');
-    if line.len() > MAX_EXECUTION_RECEIPT_ENTRY_BYTES {
-        bail!(
-            "execution receipt exceeds {} byte limit",
-            MAX_EXECUTION_RECEIPT_ENTRY_BYTES
-        );
-    }
-    let mut options = fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    let mut file = options
-        .open(&path)
-        .with_context(|| format!("cannot open execution receipt log {}", path.display()))?;
-    if !file.metadata()?.is_file() {
-        bail!(
-            "execution receipt log must be a regular file: {}",
-            path.display()
-        );
-    }
-    let written = file
-        .write(&line)
-        .with_context(|| format!("cannot append execution receipt log {}", path.display()))?;
-    if written != line.len() {
-        bail!(
-            "short execution receipt append at {}: wrote {written} of {} bytes",
-            path.display(),
-            line.len()
-        );
-    }
-    Ok(())
+    signing::sha256_hex(bytes)
 }
 
 pub(crate) fn read_execution_receipts(root: &Path) -> Vec<ExecutionReceipt> {
@@ -406,47 +676,75 @@ pub(crate) fn read_execution_receipts(root: &Path) -> Vec<ExecutionReceipt> {
         .collect()
 }
 
-/// Records one `ExecutionReceipt` for a completed capability invocation.
-/// Best-effort, same reasoning as `record` above: a write failure is
-/// logged to stderr and never propagates into the tool result itself.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn record_execution(
+/// What the completion record needs to remember from the `Started` record.
+pub(crate) struct ExecutionTicket {
+    pub invocation_id: String,
+    pub started_at: DateTime<Utc>,
+    authority_decision_id: Option<String>,
+    capability_id: String,
+    input_hash: String,
+}
+
+fn execution_receipt(
+    context: &TurnContext,
+    ticket: &ExecutionTicket,
+    output_hash: Option<String>,
+    outcome: ExecutionOutcome,
+    completed_at: DateTime<Utc>,
+) -> ExecutionReceipt {
+    ExecutionReceipt {
+        invocation_id: ticket.invocation_id.clone(),
+        authority_decision_id: ticket.authority_decision_id.clone(),
+        turn_id: context.turn_id.clone(),
+        subject: context.agent_id.clone().unwrap_or_else(|| "human".to_string()),
+        capability_id: ticket.capability_id.clone(),
+        workspace: context.session.repo_root.clone(),
+        input_hash: ticket.input_hash.clone(),
+        output_hash,
+        started_at: ticket.started_at,
+        completed_at,
+        outcome,
+        seq: None,
+        prev_hash: None,
+        key_id: None,
+        sig: None,
+    }
+}
+
+/// Writes the signed `Started` record. Call it BEFORE the tool runs and do not run the
+/// tool if it fails: the log must never show a run that has no earlier record.
+pub(crate) fn record_execution_started(
     context: &TurnContext,
     authority_decision_id: Option<String>,
     capability_id: &str,
     input: &str,
+) -> Result<ExecutionTicket> {
+    let started_at = Utc::now();
+    let ticket = ExecutionTicket {
+        invocation_id: Uuid::new_v4().to_string(),
+        started_at,
+        authority_decision_id,
+        capability_id: capability_id.to_string(),
+        input_hash: sha256_hex(input.as_bytes()),
+    };
+    let receipt = execution_receipt(context, &ticket, None, ExecutionOutcome::Started, started_at);
+    append_signed(&execution_receipts_path(&context.session.repo_root), "execution start record", receipt)?;
+    Ok(ticket)
+}
+
+/// Writes the completion record for an invocation that has a `Started` record. A write
+/// failure is returned, not logged away: callers stop the turn.
+pub(crate) fn record_execution(
+    context: &TurnContext,
+    ticket: &ExecutionTicket,
     output: &str,
     is_error: bool,
-    started_at: DateTime<Utc>,
     completed_at: DateTime<Utc>,
-) {
-    let receipt = ExecutionReceipt {
-        invocation_id: Uuid::new_v4().to_string(),
-        authority_decision_id,
-        turn_id: context.turn_id.clone(),
-        subject: context
-            .agent_id
-            .clone()
-            .unwrap_or_else(|| "human".to_string()),
-        capability_id: capability_id.to_string(),
-        workspace: context.session.repo_root.clone(),
-        input_hash: sha256_hex(input.as_bytes()),
-        output_hash: if output.is_empty() {
-            None
-        } else {
-            Some(sha256_hex(output.as_bytes()))
-        },
-        started_at,
-        completed_at,
-        outcome: if is_error {
-            ExecutionOutcome::Error
-        } else {
-            ExecutionOutcome::Success
-        },
-    };
-    if let Err(error) = append_execution_receipt_at(&context.session.repo_root, &receipt) {
-        eprintln!("[yana-rt] warning: could not record execution receipt: {error:#}");
-    }
+) -> Result<()> {
+    let output_hash = (!output.is_empty()).then(|| sha256_hex(output.as_bytes()));
+    let outcome = if is_error { ExecutionOutcome::Error } else { ExecutionOutcome::Success };
+    let receipt = execution_receipt(context, ticket, output_hash, outcome, completed_at);
+    append_signed(&execution_receipts_path(&context.session.repo_root), "execution receipt", receipt)
 }
 
 #[cfg(test)]
@@ -493,7 +791,7 @@ mod tests {
         let ctx = context(&root);
 
         let (id, allow) = allow_decision();
-        record(&id, &ctx, "command.execute", &allow, None);
+        record(&id, &ctx, "command.execute", &allow, None).unwrap();
         record(
             &Uuid::new_v4().to_string(),
             &ctx,
@@ -503,7 +801,7 @@ mod tests {
                 reason: "HALT active".into(),
             },
             None,
-        );
+        ).unwrap();
         record(
             &Uuid::new_v4().to_string(),
             &ctx,
@@ -513,7 +811,7 @@ mod tests {
                 reason: "needs a click".into(),
             },
             None,
-        );
+        ).unwrap();
 
         let receipts = read_receipts(&root);
         assert_eq!(receipts.len(), 3);
@@ -530,7 +828,7 @@ mod tests {
         let root = temp_root();
         let ctx = context(&root);
         let (id, allow) = allow_decision();
-        record(&id, &ctx, "command.execute", &allow, Some("abc12345".to_string()));
+        record(&id, &ctx, "command.execute", &allow, Some("abc12345".to_string())).unwrap();
         let receipts = read_receipts(&root);
         assert_eq!(receipts[0].lease_id.as_deref(), Some("abc12345"));
         fs::remove_dir_all(&root).ok();
@@ -542,7 +840,7 @@ mod tests {
         let ctx = context(&root);
         assert!(ctx.agent_id.is_none());
         let (id, allow) = allow_decision();
-        record(&id, &ctx, "command.execute", &allow, None);
+        record(&id, &ctx, "command.execute", &allow, None).unwrap();
         let receipts = read_receipts(&root);
         assert_eq!(receipts[0].subject, "human");
         fs::remove_dir_all(&root).ok();
@@ -556,7 +854,7 @@ mod tests {
         assert_eq!(child.turn_id, parent.turn_id, "delegation must not mint a fresh turn_id");
 
         let (id, allow) = allow_decision();
-        record(&id, &child, "command.execute", &allow, None);
+        record(&id, &child, "command.execute", &allow, None).unwrap();
         let receipts = read_receipts(&root);
         assert_eq!(receipts[0].subject, "agent:test-fixer");
         assert_eq!(receipts[0].turn_id, parent.turn_id);
@@ -575,7 +873,7 @@ mod tests {
         let root = temp_root();
         let ctx = context(&root);
         let (id1, allow1) = allow_decision();
-        record(&id1, &ctx, "command.execute", &allow1, None);
+        record(&id1, &ctx, "command.execute", &allow1, None).unwrap();
         // Hand-corrupt a second line into the log.
         use std::io::Write as _;
         let mut file = fs::OpenOptions::new()
@@ -584,7 +882,7 @@ mod tests {
             .unwrap();
         writeln!(file, "not valid json").unwrap();
         let (id2, allow2) = allow_decision();
-        record(&id2, &ctx, "command.execute", &allow2, None);
+        record(&id2, &ctx, "command.execute", &allow2, None).unwrap();
 
         let receipts = read_receipts(&root);
         assert_eq!(receipts.len(), 2, "the malformed line must be skipped, not fatal");
@@ -604,7 +902,7 @@ mod tests {
                 std::thread::spawn(move || {
                     barrier.wait();
                     let (id, allow) = allow_decision();
-                    record(&id, &ctx, "command.execute", &allow, None);
+                    record(&id, &ctx, "command.execute", &allow, None).unwrap();
                     let _ = &root;
                 })
             })

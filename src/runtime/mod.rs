@@ -8,6 +8,7 @@ mod away;
 mod away_cmd;
 mod away_parked;
 mod authority;
+mod checkpoint;
 mod check;
 mod controller;
 mod events;

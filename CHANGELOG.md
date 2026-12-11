@@ -40,6 +40,24 @@ All notable changes to Yana AI release packs are documented here.
   the wrapper script, now blocks instead of allowing. `YANA_BLAST_BYPASS=1` is kept, and each use is now logged to
   `.claude/state/blast-bypass.log` and shown to the session. Known limits are
   listed in docs/RECEIPT-SIGNING.md.
+- `YANA_TIMEOUT_BYPASS=1` no longer switches off the signing-key and wiring
+  guards (`guard-self-mod.sh`, `guard-blast-radius.sh`); it is ignored for
+  them. Every use of it is logged to `.claude/state/hook-timeouts.log`. For
+  those two hooks the wrapper now also blocks (exit 2) when the hook is killed
+  by the timeout, when `YANA_HOOK_TIMEOUT` is invalid, when no temp file can be
+  created, when the script is missing or when it exits with anything but 0 or 2.
+  Before, those cases returned 124, 125 or 1 and let the tool call through.
+- The MCP check in `guard-self-mod.sh` was rebuilt. Every `mcp__*` tool is
+  checked unless its own name says it only reads. Every string value and
+  object key is a candidate (strings of any length, embedded JSON, patch
+  headers, and the words of a shell tool's command), and each is tested as
+  given, percent-decoded, without a `file:` URI wrapper, with `\` read as `/`,
+  without trailing dots and spaces, and joined to the working directory when it
+  is a relative path. A project root with a space in it no longer skips the check.
+- Fixed a race on first use of the signing key: threads of one process wrote
+  the public key through a temp file named only after the process id, so one
+  rename could fail with "cannot install public key". Each call now uses a
+  temp file of its own. The secret key itself was already created atomically.
 - `ed25519-dalek` 3 (curve25519-dalek 5.1), which fixes RUSTSEC-2026-0620.
 - Each tool run now writes a signed `started` execution record before the tool
   runs and a completion record after it. If the start record cannot be written

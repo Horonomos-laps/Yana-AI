@@ -61,42 +61,18 @@ pub fn is_path_like(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_PATH_LIKE && !s.chars().any(char::is_whitespace)
 }
 
-fn collect_strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
-    match value {
-        Value::String(s) => out.push(s),
-        Value::Array(items) => items.iter().for_each(|v| collect_strings(v, out)),
-        Value::Object(map) => map.values().for_each(|v| collect_strings(v, out)),
-        _ => {}
-    }
-}
-
-/// Every path-like string in `input`, at any depth. Used for MCP tools, whose
-/// argument names are not known in advance.
-pub fn path_like_strings(input: &Value) -> Vec<String> {
-    let mut all = Vec::new();
-    collect_strings(input, &mut all);
-    all.into_iter().filter(|s| is_path_like(s)).map(String::from).collect()
-}
-
 /// MCP arguments: a path-like string is checked as a path; free text (a pull
 /// request body, a commit message) only for a literal key file name, so that a
 /// description that talks about the state directory is not refused.
 fn mcp_touches_key(input: &Value) -> bool {
-    let mut all = Vec::new();
-    collect_strings(input, &mut all);
-    all.into_iter().any(|s| if is_path_like(s) { signing_key_path_hit(s) } else { command_names_key_file(s) })
-}
-
-/// Words in an MCP tool name that mark it as a writer.
-const MCP_WRITE_WORDS: [&str; 17] = [
-    "write", "edit", "move", "rename", "create", "delete", "remove", "patch", "copy", "append", "update", "put", "save",
-    "replace", "mkdir", "upload", "link",
-];
-
-/// Does this MCP tool name suggest that it changes files?
-pub fn is_mcp_write_tool(tool: &str) -> bool {
-    let lower = tool.to_lowercase();
-    lower.starts_with("mcp__") && MCP_WRITE_WORDS.iter().any(|w| lower.contains(w))
+    use super::mcp_targets::{raw_strings, spellings};
+    raw_strings(input).iter().any(|s| {
+        if is_path_like(s) {
+            spellings(s).iter().any(|f| signing_key_path_hit(f))
+        } else {
+            command_names_key_file(s)
+        }
+    })
 }
 
 /// Tools whose path fields must be strings or arrays of strings.
@@ -111,7 +87,7 @@ pub fn touches_signing_key(tool: &str, input: &Value) -> bool {
         "Glob" => {
             text(input, "path").is_some_and(signing_key_path_hit) || text(input, "pattern").is_some_and(command_mentions_signing_key)
         }
-        t if t.starts_with("mcp__") => mcp_touches_key(input),
+        t if t.to_lowercase().starts_with("mcp__") => mcp_touches_key(input),
         t if FILE_TOOLS.contains(&t) => PATH_FIELDS.iter().filter_map(|f| input.get(f)).any(|v| any_string(v, &signing_key_path_hit)),
         _ => false,
     }
@@ -192,16 +168,6 @@ mod tests {
         assert!(touches_signing_key("mcp__github__add_comment", &json!({ "body": "please cat signing-key.hex" })));
         // A shell-like string that names the state dir as a path is a path.
         assert!(touches_signing_key("mcp__x__read", &json!({ "p": "~/.local/state/yana-ai/checkpoints/a.json" })));
-    }
-
-    #[test]
-    fn mcp_write_names_are_recognised() {
-        for t in ["mcp__fs__write_file", "mcp__fs__edit_file", "mcp__fs__move_file", "mcp__x__CreateFile", "mcp__x__apply_patch"] {
-            assert!(is_mcp_write_tool(t), "{t}");
-        }
-        for t in ["mcp__fs__read_file", "mcp__fs__list_directory", "Write"] {
-            assert!(!is_mcp_write_tool(t), "{t}");
-        }
     }
 
     #[test]

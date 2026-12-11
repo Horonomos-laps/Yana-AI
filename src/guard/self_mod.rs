@@ -30,7 +30,8 @@ use std::path::PathBuf;
 // folding so absolute paths don't slip through.
 use super::blast_paths::protected_hit;
 use super::key_paths::{live_wiring_paths, receipt_log_paths};
-use super::tool_paths::{is_file_tool, is_mcp_write_tool, path_like_strings, touches_signing_key};
+use super::mcp_targets::{classify, mcp_candidates, spellings, Class, MAX_CANDIDATES};
+use super::tool_paths::{is_file_tool, touches_signing_key};
 
 /// Protected prefixes for *write* operations — stricter than blast_radius
 /// because even a single-file write to these paths is dangerous.
@@ -191,19 +192,22 @@ fn evaluate(buf: &str) -> Result<(), Denial> {
     }
 
     // Only guard write-class tools; everything else passes straight through.
-    // MCP file servers use their own names (`write_file`, `move_file`) and
-    // argument names, so every path-like string in their input is a target.
+    // MCP servers use their own tool and argument names, so the candidate
+    // strings of any MCP tool that is not clearly read-only are the targets
+    // (see mcp_targets.rs for the rules).
     let targets = if is_write_tool(tool) {
         targets
-    } else if is_mcp_write_tool(tool) {
-        path_like_strings(&raw["tool_input"])
+    } else if classify(tool) != Class::Skip {
+        mcp_candidates(&raw["tool_input"], classify(tool)).map_err(|n| {
+            denial(format!("The MCP call carries {n} path-like strings, more than the {MAX_CANDIDATES} the guard checks. Failing closed."), "", tool)
+        })?
     } else {
         return Ok(());
     };
 
     let protected = write_protected();
     for target in targets.iter().filter(|t| !t.is_empty()) {
-        if let Some(hit) = protected_hit(target, &protected) {
+        if let Some(hit) = spellings(target).iter().find_map(|t| protected_hit(t, &protected)) {
             let reason = format!(
                 "Path '{hit}' is part of Yana AI's safety surface. \
                  Direct edits to rules, hooks, gates, guards, or the hook registry \

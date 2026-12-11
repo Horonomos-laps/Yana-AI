@@ -2853,6 +2853,57 @@ else
     # exit 1 is a non-blocking error for Claude Code: an unusable TMPDIR must not turn a check into an allow.
     run_nort "A crashing yana-rt blocks with an unusable TMPDIR (self-mod)" guard-self-mod.sh "$ORDINARY" 2 "PATH=$NORT_DIR/crash:$NORT_PATH TMPDIR=/nonexistent"
     run_nort "A crashing yana-rt blocks with an unusable TMPDIR (blast-radius)" guard-blast-radius.sh "$ORDINARY" 2 "PATH=$NORT_DIR/crash:$NORT_PATH TMPDIR=/nonexistent"
+    # YANA_TIMEOUT_BYPASS skips an ordinary guarded hook, but leaves a trace.
+    printf '#!/bin/bash\nexit 7\n' >"$NORT_DIR/other-hook.sh"
+    run_nort_guard() {
+        local test_name=$1 want_rc=$2 extra_env=$3
+        TOTAL_COUNT=$((TOTAL_COUNT + 1))
+        echo -n "Testing hook-timeout-guard.sh [$test_name]... "
+        local rc=0
+        echo '{"tool_name":"Read","tool_input":{"file_path":"src/main.rs"}}' \
+            | env -i PATH="$NORT_PATH" HOME="$NORT_DIR" CLAUDE_PROJECT_DIR="$NORT_DIR" $extra_env \
+              bash "$HOOKS_DIR/hook-timeout-guard.sh" >/dev/null 2>&1 || rc=$?
+        if [[ "$rc" == "$want_rc" ]]; then echo "PASS"; else echo "FAIL (expected exit $want_rc, got $rc)"; FAIL_COUNT=$((FAIL_COUNT + 1)); fi
+    }
+    rm -f "$NORT_DIR/.claude/state/hook-timeouts.log"
+    run_nort_guard "An ordinary hook runs without the bypass" 7 "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh"
+    run_nort_guard "The bypass skips an ordinary hook" 0 "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh YANA_TIMEOUT_BYPASS=1"
+    check_nort "A bypass use is recorded in hook-timeouts.log" \
+        'grep -q "\"action\":\"bypass\"" "$NORT_DIR/.claude/state/hook-timeouts.log"'
+    cp "$HOOKS_DIR/guard-self-mod.sh" "$NORT_DIR/guard-self-mod.sh"
+    mkdir -p "$NORT_DIR/crash-for-guard" && cp "$NORT_DIR/crash/yana-rt" "$NORT_DIR/crash-for-guard/yana-rt"
+    run_nort_guard "The bypass is ignored for guard-self-mod.sh (it still runs and blocks a crash)" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/guard-self-mod.sh YANA_TIMEOUT_BYPASS=1 PATH=$NORT_DIR/crash-for-guard:$NORT_PATH"
+    check_nort "An ignored bypass is recorded" \
+        'grep -q "bypass-ignored" "$NORT_DIR/.claude/state/hook-timeouts.log"'
+    # The wrapper itself fails closed for the two protected hooks: a timeout kill (124), a bad
+    # YANA_HOOK_TIMEOUT (125), no temp file, a missing script and a renamed symlink all end in exit 2.
+    mkdir -p "$NORT_DIR/slow" "$NORT_DIR/deny-stub"
+    printf '#!/bin/bash\nsleep 3\nexit 0\n' >"$NORT_DIR/slow/guard-self-mod.sh"
+    printf '#!/bin/bash\nexit 2\n' >"$NORT_DIR/deny-stub/guard-self-mod.sh"
+    mkdir -p "$NORT_DIR/exit1" && printf '#!/bin/bash\nexit 1\n' >"$NORT_DIR/exit1/guard-self-mod.sh"
+    ln -sf "$NORT_DIR/deny-stub/guard-self-mod.sh" "$NORT_DIR/renamed-link.sh"
+    run_nort_guard "A timeout kill of guard-self-mod.sh is a deny, not exit 124" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/slow/guard-self-mod.sh YANA_HOOK_TIMEOUT=0.2"
+    run_nort_guard "An invalid YANA_HOOK_TIMEOUT still runs the protected hook" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/deny-stub/guard-self-mod.sh YANA_HOOK_TIMEOUT=abc"
+    run_nort_guard "A negative YANA_HOOK_TIMEOUT still runs an ordinary hook" 7 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh YANA_HOOK_TIMEOUT=-1"
+    run_nort_guard "No temp file: the protected hook is denied" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/deny-stub/guard-self-mod.sh TMPDIR=/nonexistent"
+    run_nort_guard "No temp file: an ordinary hook keeps its old fail-open result" 0 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/other-hook.sh TMPDIR=/nonexistent"
+    run_nort_guard "A missing protected hook script is a deny" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/nowhere/guard-blast-radius.sh"
+    run_nort_guard "A protected hook that exits 1 is a deny" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/exit1/guard-self-mod.sh"
+    run_nort_guard "A renamed symlink to a protected hook ignores the bypass" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/renamed-link.sh YANA_TIMEOUT_BYPASS=1"
+    mkdir -p "$NORT_DIR/upper" && printf '#!/bin/bash\nsleep 3\nexit 0\n' >"$NORT_DIR/upper/Guard-Self-Mod.sh"
+    run_nort_guard "The protected name is matched without regard to case" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/upper/Guard-Self-Mod.sh YANA_HOOK_TIMEOUT=0.2"
+    run_nort_guard "A trailing slash on the protected hook path is a deny" 2 \
+        "YANA_GUARDED_HOOK=$NORT_DIR/deny-stub/guard-self-mod.sh/"
     rm -f "$NORT_DIR/.claude/state/self-mod-unavailable.log"
     run_nort "A stale yana-rt without the subcommand is allowed" guard-self-mod.sh "$ORDINARY" 0 "PATH=$NORT_DIR/stale:$NORT_PATH"
     check_nort "A stale yana-rt is recorded" \

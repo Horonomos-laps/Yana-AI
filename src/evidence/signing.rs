@@ -387,10 +387,24 @@ fn write_public_key(path: &Path, signer: &Signer) -> Result<()> {
     if fs::read_to_string(path).map(|existing| existing == text).unwrap_or(false) {
         return Ok(());
     }
-    let temp = path.with_extension(format!("tmp.{}", std::process::id()));
-    fs::write(&temp, text.as_bytes()).with_context(|| format!("cannot write {}", temp.display()))?;
-    fs::rename(&temp, path).with_context(|| format!("cannot install public key {}", path.display()))?;
-    Ok(())
+    // A name of its own for every call: threads of one process share a pid, and a shared temp
+    // file let one thread rename it away under the other.
+    let temp = path.with_extension(format!("tmp.{}.{}", std::process::id(), random_id_hex()?));
+    let write = || -> Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .with_context(|| format!("cannot create {}", temp.display()))?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    };
+    let outcome = write().and_then(|()| fs::rename(&temp, path).with_context(|| format!("cannot install public key {}", path.display())));
+    if outcome.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    outcome
 }
 
 #[cfg(test)]
@@ -473,6 +487,35 @@ mod tests {
         }
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o750)).unwrap();
         assert!(ensure_dir(&dir).is_ok(), "group read/execute is fine");
+    }
+
+    /// Threads of one process share a process id, so a temp file named after the pid alone is
+    /// shared too: one thread renamed it away and the other's rename failed with ENOENT.
+    #[test]
+    fn concurrent_first_use_in_one_process_installs_the_keys_without_error() {
+        for round in 0..40 {
+            let base = tempfile::tempdir().unwrap();
+            let dir = base.path().join(format!("state-{round}"));
+            ensure_dir(&dir).unwrap();
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    let (dir, barrier) = (dir.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        load_or_create_in(&dir).map(|s| to_hex(s.public_key().as_bytes()))
+                    })
+                })
+                .collect();
+            let keys: Vec<String> = handles.into_iter().map(|h| h.join().unwrap().expect("first use must not fail")).collect();
+            assert!(keys.windows(2).all(|w| w[0] == w[1]), "every thread must end up with the same key");
+            let leftovers: Vec<_> = fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+                .collect();
+            assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
+        }
     }
 
     #[test]

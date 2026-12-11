@@ -194,6 +194,12 @@ guards:
     risk_level: critical
     file: guard-destructive.sh
 
+  guard-self-mod:
+    description: "Deny Read, Grep, Glob and write-class tool calls that name the"
+    hook_type: unknown
+    risk_level: unclassified  # not yet human-reviewed — see gen_guards_index.py
+    file: guard-self-mod.sh
+
   hook-timeout-guard:
     description: "Hook Timeout Guard — kill any hook running longer than YANA_HOOK_TIMEOUT seconds"
     hook_type: PreToolUse

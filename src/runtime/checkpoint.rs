@@ -18,7 +18,7 @@ use std::fs;
 use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,15 +32,32 @@ pub(crate) struct TailInfo<'a> {
     pub seq: Option<u64>,
     pub hash: &'a str,
     pub prev_hash: Option<&'a str>,
+    /// The line carries a signature by the current key that verifies. Only a signed record
+    /// may lead the checkpoint; an unsigned one could have been appended by anyone.
+    pub signature_ok: bool,
 }
 
-fn checkpoint_file(log: &Path) -> Result<PathBuf> {
+/// The checkpoint's file name comes from the log's absolute path, folded lexically and
+/// never resolved through the file system. A key that depended on whether the log's
+/// directory exists or is a symlink changed when that symlink was removed, which hid the
+/// pinned log (the old checkpoint was simply never looked up).
+fn log_key(log: &Path) -> Result<PathBuf> {
     let absolute = if log.is_absolute() { log.to_path_buf() } else { std::env::current_dir()?.join(log) };
-    let key = match (absolute.parent().map(fs::canonicalize), absolute.file_name()) {
-        (Some(Ok(parent)), Some(name)) => parent.join(name),
-        _ => absolute,
-    };
-    let name = signing::sha256_hex(key.to_string_lossy().as_bytes());
+    let mut key = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::ParentDir => {
+                key.pop();
+            }
+            Component::CurDir => {}
+            other => key.push(other.as_os_str()),
+        }
+    }
+    Ok(key)
+}
+
+pub(crate) fn checkpoint_file(log: &Path) -> Result<PathBuf> {
+    let name = signing::sha256_hex(log_key(log)?.to_string_lossy().as_bytes());
     Ok(signing::state_dir()?.join("checkpoints").join(format!("{name}.json")))
 }
 
@@ -69,11 +86,28 @@ pub(crate) fn write(log: &Path, checkpoint: &Checkpoint) -> Result<()> {
     let mut file = options.open(&temp).with_context(|| format!("cannot create {}", temp.display()))?;
     file.write_all(&serde_json::to_vec(checkpoint)?)?;
     file.sync_all()?;
-    fs::rename(&temp, &path).with_context(|| format!("cannot install checkpoint {}", path.display()))
+    fs::rename(&temp, &path).with_context(|| format!("cannot install checkpoint {}", path.display()))?;
+    sync_dir(dir)
 }
 
-/// Refuses an append when the log no longer matches its checkpoint. A log one record ahead
-/// is fine: it means a process stopped between appending and updating the checkpoint.
+/// Makes the rename itself durable: until the directory entry is synced, a crash can bring
+/// back the old checkpoint. Windows cannot open a directory this way; it is skipped there.
+fn sync_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    match fs::File::open(dir).and_then(|d| d.sync_all()) {
+        Ok(()) => {}
+        // Some file systems (FUSE, virtiofs, bind mounts) refuse fsync on a directory. The
+        // rename already happened, so refusing every append over it would only stop the tool.
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported) => {}
+        Err(e) => return Err(e).with_context(|| format!("cannot sync checkpoint directory {}", dir.display())),
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
+/// Refuses an append when the log no longer matches its checkpoint. A log one signed record
+/// ahead is fine: it means a process stopped between appending and updating the checkpoint.
 pub(crate) fn check_before_append(checkpoint: Option<&Checkpoint>, tail: Option<&TailInfo<'_>>) -> Result<()> {
     let Some(checkpoint) = checkpoint else {
         return Ok(()); // never checkpointed: this append pins the log
@@ -82,7 +116,7 @@ pub(crate) fn check_before_append(checkpoint: Option<&Checkpoint>, tail: Option<
     let Some(tail) = tail else { return truncated() };
     match tail.seq {
         Some(seq) if seq == checkpoint.seq && tail.hash == checkpoint.hash => Ok(()),
-        Some(seq) if seq == checkpoint.seq + 1 && tail.prev_hash == Some(checkpoint.hash.as_str()) => Ok(()),
+        Some(seq) if checkpoint.seq.checked_add(1) == Some(seq) && tail.prev_hash == Some(checkpoint.hash.as_str()) && tail.signature_ok => Ok(()),
         _ => truncated(),
     }
 }
@@ -97,7 +131,7 @@ mod tests {
 
     #[test]
     fn append_check_accepts_the_matching_tail_and_a_one_record_lead() {
-        let tail = |seq, hash, prev| TailInfo { seq: Some(seq), hash, prev_hash: prev };
+        let tail = |seq, hash, prev| TailInfo { seq: Some(seq), hash, prev_hash: prev, signature_ok: true };
         assert!(check_before_append(None, None).is_ok(), "no checkpoint pins the log");
         assert!(check_before_append(Some(&cp(4, "h4")), Some(&tail(4, "h4", Some("h3")))).is_ok());
         assert!(check_before_append(Some(&cp(4, "h4")), Some(&tail(5, "h5", Some("h4")))).is_ok());
@@ -105,15 +139,17 @@ mod tests {
 
     #[test]
     fn append_check_refuses_truncation_rollback_and_edits() {
-        let tail = |seq, hash, prev| TailInfo { seq: Some(seq), hash, prev_hash: prev };
+        let tail = |seq, hash, prev| TailInfo { seq: Some(seq), hash, prev_hash: prev, signature_ok: true };
         let c = cp(4, "h4");
         assert!(check_before_append(Some(&c), None).is_err(), "empty or missing log");
         assert!(check_before_append(Some(&c), Some(&tail(3, "h3", Some("h2")))).is_err(), "cut tail");
         assert!(check_before_append(Some(&c), Some(&tail(4, "other", Some("h3")))).is_err(), "edited");
         assert!(check_before_append(Some(&c), Some(&tail(6, "h6", Some("h5")))).is_err(), "gap");
         assert!(check_before_append(Some(&c), Some(&tail(5, "h5", Some("x")))).is_err(), "fork");
-        let legacy = TailInfo { seq: None, hash: "l", prev_hash: None };
+        let legacy = TailInfo { seq: None, hash: "l", prev_hash: None, signature_ok: true };
         assert!(check_before_append(Some(&c), Some(&legacy)).is_err());
+        let unsigned = TailInfo { seq: Some(5), hash: "h5", prev_hash: Some("h4"), signature_ok: false };
+        assert!(check_before_append(Some(&c), Some(&unsigned)).is_err(), "an unsigned lead is not accepted");
     }
 
     #[test]

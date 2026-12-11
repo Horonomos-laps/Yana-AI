@@ -21,6 +21,25 @@ All notable changes to Yana AI release packs are documented here.
 - Agent tool calls that name the receipt signing key or its state directory
   are refused (Bash through the blast-radius guard, Read, Grep, Glob, Write and
   Edit through the self-mod guard). A string-level check, not a sandbox.
+- The self-mod guard is wired into this repo's `.claude/settings.json`. It now
+  also checks NotebookEdit (`notebook_path`), Grep (including a search rooted
+  above the state directory), Glob (its start directory and pattern) and MCP
+  tools, resolves relative, `~`, `$HOME` and `$XDG_STATE_HOME` spellings and
+  symlinks (also a symlinked `YANA_STATE_DIR`), ignores case, and refuses a
+  payload that is empty, not an object, or whose file tool has a path field of
+  the wrong type. Agent write tools, and MCP tools with a write word in their
+  name, cannot edit the `.yana-ai/` receipt logs or the live hook wiring
+  (`.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/`,
+  `.codex/hooks/`, `.codex/hooks.json`). MCP free text is checked only for a
+  literal key file name. Absolute paths are matched against the project root,
+  not the shell's current directory. Common Bash write forms aimed at those
+  paths are refused by the blast-radius guard; it does not recognize every
+  shell write.
+- Without `yana-rt` on PATH, the blast-radius hook still refuses commands that
+  name the signing key, and a `yana-rt` that crashes, or an unexpected failure inside
+  the wrapper script, now blocks instead of allowing. `YANA_BLAST_BYPASS=1` is kept, and each use is now logged to
+  `.claude/state/blast-bypass.log` and shown to the session. Known limits are
+  listed in docs/RECEIPT-SIGNING.md.
 - `ed25519-dalek` 3 (curve25519-dalek 5.1), which fixes RUSTSEC-2026-0620.
 - Each tool run now writes a signed `started` execution record before the tool
   runs and a completion record after it. If the start record cannot be written
@@ -34,8 +53,18 @@ All notable changes to Yana AI release packs are documented here.
   checkout; on Unix the directory must be owned by the user and not writable
   by group or others. Breaking for setups that pointed it at a relative or
   in-repo path.
-- The first signed record now binds every legacy line, not only the last one.
-  This only affects signed logs written by earlier builds of this branch.
+- The first signed record now binds every legacy line, not only the last one,
+  with the same line endings (CRLF included) in the writer and the verifier.
+  This only affects signed logs written by earlier builds of this branch,
+  which were never released: such logs are not accepted by the current
+  verifier and there is no compatibility path (see docs/RECEIPT-SIGNING.md).
+- `YANA_STATE_DIR` is resolved through every symlink before the checks, and the
+  resolved path is used. The checkpoint file name no longer depends on whether
+  the log's directory resolves, so removing a symlink to `.yana-ai` cannot hide
+  a pinned log. A checkpoint recovery of one record needs a valid signature on
+  that record. `authority verify --strict` reports a signed log with no
+  checkpoint. Log appends are synced to disk and the checkpoint directory is
+  synced after each rename.
 
 - `yana-ai install --global` adds Yana's hooks to each coding tool found on the
   machine, in its own user-level file: Claude Code, Codex, Gemini CLI,

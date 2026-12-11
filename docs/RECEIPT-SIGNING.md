@@ -30,7 +30,7 @@ One key per user, created the first time something is signed:
 
 Files in it: `signing-key.hex` (secret, 64 lowercase hex characters and a line feed, mode 0600, directory 0700) and `signing-key.pub` (public, same format). It is never inside a project checkout, so it is not committed by accident. The secret is never printed or logged. Yana refuses to use a secret file that other users can read.
 
-`YANA_STATE_DIR` is checked before use. It must be an absolute path without `..`, outside the current directory and outside any directory that contains a `.git` entry. On Unix the directory must be a real directory (not a symlink), owned by the current user, and not writable by group or others. A directory that fails is refused with an error; Yana does not fall back to another location.
+`YANA_STATE_DIR` is checked before use. It must be an absolute path without `..`. Yana resolves every symlink in it first and checks the resolved path, which must be outside the current directory and outside any directory that contains a `.git` entry; the resolved path is the one used. On Unix that directory must be owned by the current user and not writable by group or others. A directory that fails is refused with an error; Yana does not fall back to another location.
 
 The **key ID** is the SHA-256 of the 32 raw public-key bytes, as 64 lowercase hex characters. Records carry it so a verifier knows which key to use.
 
@@ -111,17 +111,45 @@ YANA-EVIDENCE v2 ed25519 <key_id> <exit> <output_sha256> <argv_sha256> <time> <i
 
 Version 1 receipts (`YANA-EVIDENCE v1 ...`, HMAC with the shared `YANA_EVIDENCE_KEY`) are **legacy**. They cannot be verified with a public key, and `YANA_EVIDENCE_KEY` is no longer read. Verification reports them as legacy, not verified.
 
+### Logs from an earlier revision of this branch
+
+An earlier revision of this change (before the signed `started` records and the legacy-prefix digest) wrote signed v2 records that the current verifier does not accept: it requires a signed start for every completion and binds the whole legacy prefix. That revision was never merged or released, so there is no compatibility path. If you ran it, move its `.yana-ai/*-receipts.jsonl` files aside; Yana starts a new chain, with the old lines counted as legacy.
+
 ## Truncation
 
-A shorter, perfectly valid chain cannot show that more lines once existed, so each log has a **checkpoint**: its latest `seq` and head hash, stored as `<state dir>/checkpoints/<sha256 of the log path>.json` (mode 0600), outside the checkout. Yana compares it with the log before every append and refuses to append when the log is shorter than, or different from, what the checkpoint recorded. `authority verify` makes the same comparison and reports:
+A shorter, perfectly valid chain cannot show that more lines once existed, so each log has a **checkpoint**: its latest `seq` and head hash, stored as `<state dir>/checkpoints/<sha256 of the log path>.json` (mode 0600; the path is made absolute and folded lexically, never resolved through the file system, so removing a symlink to the log directory does not change which checkpoint is looked up. The flip side: the same log reached through two different spellings of its directory, or a checkout that is renamed or moved, gets a different checkpoint, and the next append pins the log afresh. `authority verify --strict` reports `checkpoint_missing` in that case), outside the checkout. Yana compares it with the log before every append and refuses to append when the log is shorter than, or different from, what the checkpoint recorded. `authority verify` makes the same comparison and reports:
 
 | Code | Meaning |
 |---|---|
 | `tail_truncated` | The log ends before the checkpointed `seq`, or the line at that `seq` has a different hash |
 | `checkpoint_mismatch` | The checkpoint does not match the log (rolled back, edited or from another log) |
 | `checkpoint_unreadable` | The checkpoint file exists and cannot be read or parsed |
+| `checkpoint_missing` | `--strict` only: the log has signed records and no saved checkpoint, so a cut-off end could not be detected. A log copied from another machine always lacks one |
 
-A log with no checkpoint yet is pinned by its next append. Limits: a process running as the same user can delete the checkpoint, or roll the checkpoint back together with the log, and no check inside that account can tell. `authority verify` also prints the head of each log; record it somewhere the writer cannot change (a ticket, a signed commit, another machine) to catch that case.
+A log with no checkpoint yet is pinned by its next append. When a log is one record ahead of its checkpoint (a process stopped between appending and saving), the append goes ahead only if that last record carries a valid signature by the current key; an unsigned or foreign line there is refused. After a key rotation, a record left behind by a crash and signed by the old key is refused the same way; move the log aside to continue. Log appends are synced to disk, and the checkpoint's directory is synced after each rename. Limits: a process running as the same user can delete the checkpoint, or roll the checkpoint back together with the log, and no check inside that account can tell. `authority verify` also prints the head of each log; record it somewhere the writer cannot change (a ticket, a signed commit, another machine) to catch that case.
+
+## What the guards cover, and known escape hatches
+
+Two hooks keep agent tool calls away from the key, the logs and the hook wiring. Both are string-level checks on the tool's arguments. They are not a sandbox: a process running as your user can still read the key by other means.
+
+| Tool call | Checked by | What is refused |
+|---|---|---|
+| Bash | `guard-blast-radius.sh` | A command that names the key file or the state directory; common write forms (`>`, `>>`, `rm`, `mv`, `cp`, `find -delete`) aimed at protected paths, including the receipt logs and the live hook wiring |
+| Read, Grep, Glob, NotebookEdit, Write, Edit, MultiEdit, MCP and file-named tools | `guard-self-mod.sh` | A path, glob or MCP argument that names the key file or the state directory (absolute, relative, `~`, `$HOME`, `$XDG_STATE_HOME`, any case, through a symlink or the spelling of a symlinked `YANA_STATE_DIR`), a Grep rooted at a directory that contains it, and writes to Yana's protected files, the receipt logs and the live hook wiring. For MCP tools a path-like argument (no whitespace, at most 1024 bytes) is checked as a path; other text is checked only for a literal key file name, so a pull request body that mentions the state directory is not refused. An MCP tool whose name contains a write word (write, edit, move, create, delete, patch, copy, update and similar) has every path-like argument checked against the protected files |
+
+The checkpoint files sit in the state directory, so the same state-directory check covers them. A payload that is empty, not a JSON object or has no string `tool_name` is refused, and so is a file tool (Read, Write, Edit, Grep, Glob and the file-named tools) with a path field that is not a string or a list of strings; MCP tools skip such a field. A `yana-rt` that crashes is a block, not an allow, and so is an unexpected failure inside either wrapper script (they use no temp files). Absolute paths are matched against the project root from `YANA_REPO_ROOT`, then `CLAUDE_PROJECT_DIR`, then the current directory, so a Bash `cd` into a subdirectory does not change what counts as protected.
+
+The live hook wiring that agents cannot write is `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/`, `.codex/hooks/` and `.codex/hooks.json`. `core/scripts/` and `core/config/` are not on that list: agents edit them daily, and `core-lock.json` detects a change after the fact. Writes to `core/hooks/`, `core/rules/` and `core/gates/` are refused by the protected-files list. `~/.claude/settings.json` lives outside the checkout, so no repo-relative list can cover it.
+
+Known escape hatches and limits:
+
+- **`YANA_BLAST_BYPASS=1`** switches off `guard-blast-radius.sh`, including its key check. Set it only in the shell that starts the tool. Each use is appended to `.claude/state/blast-bypass.log` and announced on stderr and in `additionalContext`. The log is a local file an agent with write access could edit, so it is a visibility aid, not an audit trail.
+- **`YANA_TIMEOUT_BYPASS=1`** makes `hook-timeout-guard.sh` skip the guarded hook, which disables both guards. It is not logged. A `.claude/settings.json` `env` block can set either variable, so write access to that file defeats both. The write guard above is what protects it.
+- **`yana-rt` missing or older than the subcommand.** `guard-blast-radius.sh` then falls back to a substring scan for the key names and fails closed on a match, but it skips the rest of the blast-radius check. `guard-self-mod.sh` allows the call and records it in `.claude/state/self-mod-unavailable.log`.
+- **`hook-timeout-guard.sh`** allows the call, with an entry only in `hook-timeouts.log`, when the guarded hook file is missing or unreadable, and its own temp file and `cat` can fail the same way as any other script on a full disk. It is a wrapper around both guards, so it is one more place the guards can be skipped by anyone who can write to `.claude/hooks/` (which the write guard protects).
+- **Bash write detection is partial.** It recognizes the common forms above, not every way a shell can write a file (`tee`, `sed -i`, an unspaced `>>`, a glob, `cd` then a relative `rm`, a second command after `&&`, `;`, `||` or a pipe). Only the key and state-directory names are scanned for in the whole command.
+- **Not covered:** a recursive search by an MCP tool rooted above the state directory (only Grep is checked for that; Glob checks its start directory and pattern for the key and the state directory, not for containing it), an MCP tool that writes under a name with no write word, and tools such as `apply_patch` whose input is not an object of paths, symlinks (a link in the checkout that points at the state directory), glob metacharacters (`?`, `[]`) inside a Read-class path, WebFetch and `file://` URLs, the LSP and Task tools, MCP tools whose names lack the `mcp__` prefix, and a Bash payload that is not valid JSON. The Bash path-detection also compares case-insensitively only for the protected-prefix list.
+- **Where the wiring exists.** `guard-self-mod.sh` is registered in this repo's `.claude/settings.json` only. Projects that install the plugin or use Codex do not get it until it is added to `.claude-plugin/hooks/hooks.json` and `.codex/hooks.json`.
 
 ## Key loss and rotation
 

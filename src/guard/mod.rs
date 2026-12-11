@@ -28,6 +28,7 @@ mod blast_radius;
 mod entry_point_check;
 mod host;
 mod key_paths;
+mod tool_paths;
 pub mod lock;
 mod portable;
 mod self_mod;

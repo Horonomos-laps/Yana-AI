@@ -195,9 +195,7 @@ pub fn public_key_text(public: &VerifyingKey) -> String {
 /// Per-user directory that holds the signing key. Never inside a project checkout.
 pub fn state_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os(STATE_DIR_ENV).filter(|v| !v.is_empty()) {
-        let dir = PathBuf::from(dir);
-        check_override(&dir)?;
-        return Ok(dir);
+        return check_override(&PathBuf::from(dir));
     }
     #[cfg(test)]
     {
@@ -227,16 +225,42 @@ pub fn public_key_path() -> Result<PathBuf> {
 /// `YANA_STATE_DIR` must name a place outside any checkout: absolute, no `..`, not
 /// under the current directory and with no `.git` in it or above it. A key inside the
 /// project is a key the project's own tools (and the agent) can reach and commit.
-fn check_override(dir: &Path) -> Result<()> {
+/// The checks run on the path with every symlink resolved, and that resolved path is
+/// what is returned and used, so a link in any ancestor cannot move the key into a checkout.
+fn check_override(dir: &Path) -> Result<PathBuf> {
     if !dir.is_absolute() || dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         bail!("{STATE_DIR_ENV} must be an absolute path without `..`: {}", dir.display());
     }
-    let in_checkout = std::env::current_dir().is_ok_and(|cwd| dir.starts_with(cwd))
-        || dir.ancestors().any(|ancestor| ancestor.join(".git").exists());
+    let resolved = resolve_existing_prefix(dir)?;
+    let in_checkout = std::env::current_dir().and_then(fs::canonicalize).map_or(true, |cwd| resolved.starts_with(cwd))
+        || resolved.ancestors().any(|ancestor| ancestor.join(".git").exists());
     if in_checkout {
-        bail!("{STATE_DIR_ENV} must be outside any project checkout: {}", dir.display());
+        bail!("{STATE_DIR_ENV} must be outside any project checkout: {} (resolves to {})", dir.display(), resolved.display());
     }
-    Ok(())
+    Ok(resolved)
+}
+
+/// Canonicalizes the longest prefix of `path` that exists and appends the rest. The rest
+/// does not exist yet, so it holds no links.
+pub(crate) fn resolve_existing_prefix(path: &Path) -> Result<PathBuf> {
+    let mut rest = Vec::new();
+    let mut probe = path;
+    loop {
+        match fs::canonicalize(probe) {
+            Ok(mut resolved) => {
+                resolved.extend(rest.iter().rev());
+                return Ok(resolved);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let (Some(parent), Some(name)) = (probe.parent(), probe.file_name()) else {
+                    bail!("cannot resolve {STATE_DIR_ENV}: {}", path.display());
+                };
+                rest.push(name.to_os_string());
+                probe = parent;
+            }
+            Err(error) => return Err(error).with_context(|| format!("cannot resolve {STATE_DIR_ENV}: {}", path.display())),
+        }
+    }
 }
 
 /// On Unix the state directory must belong to the current user and not be writable by
@@ -409,6 +433,30 @@ mod tests {
         assert!(check_override(&checkout.path().join("keys")).is_err(), "inside a git checkout");
         let plain = tempfile::tempdir().unwrap();
         assert!(check_override(&plain.path().join("keys")).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_ancestor_cannot_place_the_state_dir_inside_a_checkout() {
+        let checkout = tempfile::tempdir().unwrap();
+        fs::create_dir(checkout.path().join(".git")).unwrap();
+        fs::create_dir(checkout.path().join("sub")).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let link = outside.path().join("link");
+        std::os::unix::fs::symlink(checkout.path().join("sub"), &link).unwrap();
+        assert!(check_override(&link.join("state")).is_err(), "link into a git checkout");
+        assert!(check_override(&link).is_err(), "the link itself");
+
+        let cwd = std::env::current_dir().unwrap();
+        let into_cwd = outside.path().join("cwdlink");
+        std::os::unix::fs::symlink(&cwd, &into_cwd).unwrap();
+        assert!(check_override(&into_cwd.join("state")).is_err(), "link into the current directory");
+
+        let plain = tempfile::tempdir().unwrap();
+        let ok_link = outside.path().join("oklink");
+        std::os::unix::fs::symlink(plain.path(), &ok_link).unwrap();
+        let resolved = check_override(&ok_link.join("keys")).unwrap();
+        assert_eq!(resolved, fs::canonicalize(plain.path()).unwrap().join("keys"), "the resolved path is returned");
     }
 
     #[cfg(unix)]

@@ -1,7 +1,7 @@
 {
   "algo": "sha256",
-  "generated": "2026-12-11T02:42:32+00:00",
-  "count": 297,
+  "generated": "2026-12-11T04:45:55+00:00",
+  "count": 301,
   "files": {
     "core/gates/anti-graffiti-guard.js": "09c6422e923ef6aa7f35381e73b98775788d872b68f15902102b9e2756aec40f",
     "core/gates/claim-audit.js": "6b7860085e1551d711e963b75d0f7150336792eba63e86bf3b90354b140282fc",
@@ -40,8 +40,9 @@
     "core/hooks/freeze-scope.sh": "5da6b607f24d008814be419106d64b2362c62c97c7164e91d76b878d8c2400ef",
     "core/hooks/giamthi-halt-check.sh": "26c83759654e7e0c2caba403b63ddea1cee8b4e3773f7a6233fa6a643a61c150",
     "core/hooks/gitnexus-hook.js": "3b48d43eb5b5416a4b4d0dfbbd1d9ab5ac9960b9f0944269417800e098b489e3",
-    "core/hooks/guard-blast-radius.sh": "e472183789d76c51187ded28782cb7413030696e4a56b1e22c7282d83efe27b1",
+    "core/hooks/guard-blast-radius.sh": "05271636c7fdc3bd6cf3222313e8747862dfaed518794d18ed105e7e06faf858",
     "core/hooks/guard-destructive.sh": "345beb4fd0392d35fcc82e64abe75e09a583898356087382cc9899f5d3750380",
+    "core/hooks/guard-self-mod.sh": "fb8ec43b2ca7e280c81ca51502a2823446cfabc059b50579ca0156a40a5cf219",
     "core/hooks/hook-timeout-guard.sh": "dc2de3c30c846526aecdec2adfa4b6a82cbac5fe7b0f36dbe1e79ce8e2af0aa0",
     "core/hooks/infra-review-reminder.sh": "8339cfc324be76c4692977059de7ebed073007541b9d9f44b3cb62c6e55b7db8",
     "core/hooks/intent-inference.sh": "0ffc4c03925ed2dcecad02a04628207ef7369fc1dc7444668d6e444561539766",
@@ -289,16 +290,19 @@
     "core/scripts/verify_hooks.py": "8611528edad4d4ba30e85251aa0703d6b9fefc89252a58d59c91e1026d211021",
     "core/scripts/view-audit.sh": "c16b40b435e48ac782f186527c98670e11ceffff86383bbae4ddc22cf76d9f82",
     "core/scripts/watch.py": "01e162fea2397ce2414f3e5075d5e33a402178a43341243d31484a125d48b019",
-    "src/guard/blast_paths.rs": "1d62ed99e0dbbf2d40bba93837153d7a9a1a825b585f291b541cd8767f07b4c3",
-    "src/guard/blast_radius.rs": "4d5adce9ca74ab8fa5835d54947d5b00c6048c9d048fb7b8db11daad35f91ced",
+    "src/guard/blast_paths.rs": "2623c134a5d8c7ffec208123cc86a591baa7a60f6b593328d66ae45dd1981bd0",
+    "src/guard/blast_radius.rs": "64e77fae30bd98c7b5cacc71f439066d1e22853d333aa7a07affd7269bf30a81",
+    "src/guard/blast_radius/tests.rs": "62f6fce14e90d5322db32e77148f8cf826b9b6c7b0549f30194170f21b1e80d5",
     "src/guard/entry_point_check.rs": "6e3748e5591c719f7eec06b012131c5e3626e5e4d405425a90be1df07159ff7e",
     "src/guard/host.rs": "d51dce1a89967a3ab089c7bce017de000dc024c96f4936b7b1c683d3d3ebb906",
     "src/guard/host_tests.rs": "0fcc21a0fa8e3c4b22ab9802828079ce163a7f991a6299148ff8f8ae11c4b931",
-    "src/guard/key_paths.rs": "797ede584cea8306b7afbe070746589231219b56a004867c7098cd567e05ad3d",
+    "src/guard/key_paths.rs": "f604c0bbb8891f17306e91971534d70c738d6302565ca289982415546a5151ac",
     "src/guard/lock.rs": "991a285a179f96b35d133b4db9723ba9d4941ac03f92ad758b81a928438e1702",
-    "src/guard/mod.rs": "08343a4b0eb8fc44a27495c48cb3d9b160e6c288bb7eb0e99b7f06ac805f11ea",
+    "src/guard/mod.rs": "26c007e2a23083e9246302ea9ddddac6eee28db522765b536e5e94a1d4f4c32f",
     "src/guard/portable.rs": "5342eb75a5b26ed78d692df1cf14c87acf5898d7754b25eaa3a7f92d76d6aa3d",
-    "src/guard/self_mod.rs": "69be471a0e6c67b91e1b7301eeeb6398c65a0d081292964169fe4fa0a0c7d661",
-    "src/guard/token_budget.rs": "f752712145b37897d10d3e5ab1de6da2345abb262efe1c54f7700fb7b119d5a2"
+    "src/guard/self_mod.rs": "b5ee9e8e272d5d40c5c0188b045d3861969e39860d896ecaa7667b87e059ef10",
+    "src/guard/self_mod/tests.rs": "2247613dcb5ef02554fe26950df32fa2fdf84168e37d1af38f571ba137e52a4a",
+    "src/guard/token_budget.rs": "f752712145b37897d10d3e5ab1de6da2345abb262efe1c54f7700fb7b119d5a2",
+    "src/guard/tool_paths.rs": "072c2e9f91a24b2ec6ca9a6dfdaa426876f7530987d78c48e8be790d0ec5ef11"
   }
 }

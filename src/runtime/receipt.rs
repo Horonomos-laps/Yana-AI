@@ -247,19 +247,34 @@ fn read_tail(file: &mut fs::File) -> Result<Option<Tail>> {
     file.read_to_end(&mut window)?;
     let ends_with_lf = window.last() == Some(&b'\n');
     let mut end = window.len();
-    while end > 0 && window[end - 1] == b'\n' {
-        end -= 1;
-    }
-    if end == 0 {
-        return Ok(None);
-    }
-    let begin = window[..end].iter().rposition(|b| *b == b'\n').map(|i| i + 1);
-    match begin {
-        Some(begin) => Ok(Some(Tail { last_line: window[begin..end].to_vec(), ends_with_lf })),
-        // No line feed in the whole window: either a single short line (window starts at 0)
-        // or a line longer than any we write.
-        None if start == 0 => Ok(Some(Tail { last_line: window[..end].to_vec(), ends_with_lf })),
-        None => bail!("the last line of the log is longer than any record this version writes"),
+    // The verifier skips blank lines, so the tail is the last line that is not blank.
+    loop {
+        while end > 0 && window[end - 1] == b'\n' {
+            end -= 1;
+        }
+        // `str::lines`, which the verifier uses, drops a CR before the LF; hash the same bytes.
+        if end > 0 && window[end - 1] == b'\r' {
+            end -= 1;
+        }
+        if end == 0 {
+            return Ok(None);
+        }
+        let begin = window[..end].iter().rposition(|b| *b == b'\n').map(|i| i + 1);
+        let line = &window[begin.unwrap_or(0)..end];
+        if !is_blank_line(line) {
+            return match begin {
+                Some(_) => Ok(Some(Tail { last_line: line.to_vec(), ends_with_lf })),
+                // No line feed in the whole window: either a single short line (window starts at 0)
+                // or a line longer than any we write.
+                None if start == 0 => Ok(Some(Tail { last_line: line.to_vec(), ends_with_lf })),
+                None => bail!("the last line of the log is longer than any record this version writes"),
+            };
+        }
+        match begin {
+            Some(b) => end = b,
+            None if start == 0 => return Ok(None),
+            None => bail!("the last line of the log is longer than any record this version writes"),
+        }
     }
 }
 
@@ -287,10 +302,16 @@ fn legacy_digest_of_file(file: &mut fs::File) -> Result<String> {
     file.read_to_end(&mut text).context("cannot read the log to bind its legacy lines")?;
     let hashes: Vec<String> = text
         .split(|b| *b == b'\n')
-        .filter(|line| !line.iter().all(u8::is_ascii_whitespace))
-        .map(signing::sha256_hex)
+        .filter(|line| !is_blank_line(line))
+        // The verifier reads lines with `str::lines`, which drops a CR before the LF.
+        .map(|line| signing::sha256_hex(line.strip_suffix(b"\r").unwrap_or(line)))
         .collect();
     Ok(legacy_prefix_digest(&hashes))
+}
+
+/// A line the verifier skips: `str::trim` empties it (any Unicode whitespace, and a CR).
+fn is_blank_line(line: &[u8]) -> bool {
+    String::from_utf8_lossy(line).trim().is_empty()
 }
 
 /// The last line of the log that parses and carries a `seq`, or `None`.
@@ -318,6 +339,11 @@ fn scan_for_last_seq(file: &mut fs::File) -> Result<Option<u64>> {
     Ok(text.lines().filter_map(|line| serde_json::from_str::<SeqOnly>(line).ok()).filter_map(|s| s.seq).next_back())
 }
 
+/// The sequence number after `seq`. A log that reached `u64::MAX` is refused, not wrapped.
+fn next_seq(seq: u64) -> Result<u64> {
+    seq.checked_add(1).context("the log's sequence number cannot go higher")
+}
+
 /// Position of the next record: `(seq, prev_hash)`.
 fn next_position(file: &mut fs::File, tail: &Option<Tail>) -> Result<(u64, String)> {
     let Some(tail) = tail else {
@@ -325,15 +351,27 @@ fn next_position(file: &mut fs::File, tail: &Option<Tail>) -> Result<(u64, Strin
     };
     let mut prev_hash = signing::sha256_hex(&tail.last_line);
     let seq = match serde_json::from_slice::<SeqOnly>(&tail.last_line) {
-        Ok(SeqOnly { seq: Some(seq) }) => seq + 1,
+        Ok(SeqOnly { seq: Some(seq) }) => next_seq(seq)?,
         Ok(SeqOnly { seq: None }) => {
             // Legacy last line: the signed chain starts here and binds the whole legacy prefix.
             prev_hash = legacy_digest_of_file(file)?;
             0
         }
-        Err(_) => scan_for_last_seq(file)?.map(|seq| seq + 1).unwrap_or(0),
+        Err(_) => scan_for_last_seq(file)?.map(next_seq).transpose()?.unwrap_or(0),
     };
     Ok((seq, prev_hash))
+}
+
+/// Does `line` parse as a `T` and carry a signature by `signer`'s key that verifies?
+fn tail_is_signed_by<T: ChainedRecord>(line: &[u8], signer: &Signer) -> bool {
+    let Ok(record) = serde_json::from_slice::<T>(line) else { return false };
+    let fields = record.chain();
+    match (fields.sig, fields.key_id) {
+        (Some(sig), Some(key_id)) if key_id == signer.key_id() => {
+            signing::verify_hex(&signer.public_key(), &record.signing_bytes(), sig).is_ok()
+        }
+        _ => false,
+    }
 }
 
 /// Signs `record`, links it to the previous line and appends it, all under an exclusive
@@ -371,6 +409,7 @@ pub(crate) fn append_signed<T: ChainedRecord>(path: &Path, label: &str, mut reco
         seq: tail_fields.as_ref().and_then(|f| f.seq),
         hash,
         prev_hash: tail_fields.as_ref().and_then(|f| f.prev_hash.as_deref()),
+        signature_ok: readable_tail.as_ref().is_some_and(|line| tail_is_signed_by::<T>(line, &signer)),
     });
     checkpoint::check_before_append(checkpoint::read(path)?.as_ref(), tail_info.as_ref())
         .with_context(|| format!("{label} not recorded"))?;
@@ -392,7 +431,8 @@ pub(crate) fn append_signed<T: ChainedRecord>(path: &Path, label: &str, mut reco
     file.seek(SeekFrom::End(0))?;
     file.write_all(&line)
         .with_context(|| format!("cannot append {label} log {}", path.display()))?;
-    file.flush()?;
+    // `sync_all`, not `flush`: a record that is reported as written must survive a crash.
+    file.sync_all().with_context(|| format!("cannot sync {label} log {}", path.display()))?;
     // The record is on disk. If the checkpoint cannot follow, report it: the log is then one
     // record ahead, which the next append accepts, and the caller treats this as not recorded.
     let appended = &line[usize::from(line.first() == Some(&b'\n'))..line.len() - 1];

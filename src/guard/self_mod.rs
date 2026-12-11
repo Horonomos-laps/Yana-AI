@@ -23,14 +23,14 @@
 //! Honest scope: advisory (a hook). An agent that skips hooks bypasses it,
 //! but it closes the "one quiet str_replace weakens the gate" path.
 
-use serde::Deserialize;
 use std::io::Read;
 use std::path::PathBuf;
 
 // Re-use the same path-normalisation logic as blast_radius — repo-relative
 // folding so absolute paths don't slip through.
 use super::blast_paths::protected_hit;
-use super::key_paths::signing_key_path_hit;
+use super::key_paths::{live_wiring_paths, receipt_log_paths};
+use super::tool_paths::{is_file_tool, is_mcp_write_tool, path_like_strings, touches_signing_key};
 
 /// Protected prefixes for *write* operations — stricter than blast_radius
 /// because even a single-file write to these paths is dangerous.
@@ -53,6 +53,10 @@ fn write_protected() -> Vec<String> {
         // The guards themselves
         "src/guard".to_string(),
     ];
+    // Receipt logs in the checkout; the checkpoint files are covered by the key guard.
+    v.extend(receipt_log_paths());
+    // The live hook wiring, so an agent cannot switch the guards off.
+    v.extend(live_wiring_paths());
     if let Ok(extra) = std::env::var("YANA_SELFMOD_PROTECTED") {
         v.extend(extra.split(':').filter(|s| !s.is_empty()).map(String::from));
     }
@@ -69,21 +73,44 @@ fn ledger_path() -> PathBuf {
 
 // ── Hook envelope ─────────────────────────────────────────────────────────────
 
-#[derive(Deserialize, Default)]
-struct ToolInput {
-    // Write / create_file tools use `path`
-    path: Option<String>,
-    // str_replace_based_edit uses `path` too, but some variants use `file_path`
-    file_path: Option<String>,
-    // Edit tool sometimes carries `target_file`
-    target_file: Option<String>,
+/// Fields that carry a target path: `path` (Write, create_file), `file_path`,
+/// `target_file`, and `notebook_path` (NotebookEdit).
+const PATH_FIELDS: [&str; 4] = ["path", "file_path", "target_file", "notebook_path"];
+
+/// The hook payload as JSON, or `None` when it is empty or not a JSON object.
+/// Claude Code always sends an object; anything else means the guard cannot
+/// tell which file is meant, so the caller refuses.
+fn parse_payload(buf: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(buf).ok().filter(serde_json::Value::is_object)
 }
 
-#[derive(Deserialize, Default)]
-struct HookEvent {
-    tool_name: Option<String>,
-    #[serde(default)]
-    tool_input: ToolInput,
+/// Every target path in `tool_input`. For file and write tools, `Err` when the
+/// input is not an object or a path field is not a string (or an array of
+/// strings): the old typed parse turned such a payload into "no tool, no path",
+/// which let it through. Other tools, such as MCP servers with a structured
+/// `path` argument, are checked through their string values only, so a non-string
+/// field is skipped instead of refused.
+fn target_paths(tool: &str, input: &serde_json::Value) -> Result<Vec<String>, String> {
+    let strict = is_file_tool(tool) || is_write_tool(tool);
+    if input.is_null() {
+        return Ok(Vec::new());
+    }
+    let Some(map) = input.as_object() else {
+        return if strict { Err("tool_input is not a JSON object".into()) } else { Ok(Vec::new()) };
+    };
+    let mut out = Vec::new();
+    for field in PATH_FIELDS {
+        match map.get(field) {
+            None | Some(serde_json::Value::Null) => {}
+            Some(serde_json::Value::String(s)) => out.push(s.clone()),
+            Some(serde_json::Value::Array(items)) if items.iter().all(serde_json::Value::is_string) => {
+                out.extend(items.iter().filter_map(|v| v.as_str().map(String::from)));
+            }
+            Some(_) if strict => return Err(format!("tool_input.{field} is not a string")),
+            Some(_) => {}
+        }
+    }
+    Ok(out)
 }
 
 fn deny_json(reason: &str, path: &str, tool: &str) -> i32 {
@@ -117,15 +144,6 @@ fn append_ledger(entry: &str) {
     }
 }
 
-/// Extract the target path from any write-class tool input.
-fn extract_path(input: &ToolInput) -> Option<String> {
-    input
-        .path
-        .clone()
-        .or_else(|| input.file_path.clone())
-        .or_else(|| input.target_file.clone())
-}
-
 /// Is this tool name a write/edit-class tool?
 fn is_write_tool(name: &str) -> bool {
     matches!(
@@ -144,157 +162,71 @@ fn is_write_tool(name: &str) -> bool {
     )
 }
 
-fn is_read_tool(name: &str) -> bool {
-    matches!(name, "Read" | "Grep" | "Glob" | "read_file")
+/// Why a call was refused: the reason shown to the model, the offending path
+/// (may be empty) and the tool name.
+struct Denial {
+    reason: String,
+    path: String,
+    tool: String,
 }
 
-fn touches_signing_key(tool: &str, input: &ToolInput) -> bool {
-    (is_read_tool(tool) || is_write_tool(tool))
-        && extract_path(input).is_some_and(|p| signing_key_path_hit(&p))
+fn denial(reason: impl Into<String>, path: &str, tool: &str) -> Denial {
+    Denial { reason: reason.into(), path: path.into(), tool: tool.into() }
+}
+
+/// The whole decision, without I/O. `Ok` means allow.
+fn evaluate(buf: &str) -> Result<(), Denial> {
+    let Some(raw) = parse_payload(buf) else {
+        return Err(denial("The hook payload is empty or not a JSON object. Failing closed.", "", "unknown"));
+    };
+    let Some(tool) = raw["tool_name"].as_str() else {
+        return Err(denial("The hook payload has no string tool_name. Failing closed.", "", "unknown"));
+    };
+    let targets = target_paths(tool, &raw["tool_input"]).map_err(|why| denial(format!("{why}. Failing closed."), "", tool))?;
+
+    // The signing key is secret to reads too; every other safety path is write-only.
+    if touches_signing_key(tool, &raw["tool_input"]) {
+        let path = targets.first().map(String::as_str).unwrap_or_default();
+        return Err(denial("Receipt signing key or its state directory (docs/RECEIPT-SIGNING.md).", path, tool));
+    }
+
+    // Only guard write-class tools; everything else passes straight through.
+    // MCP file servers use their own names (`write_file`, `move_file`) and
+    // argument names, so every path-like string in their input is a target.
+    let targets = if is_write_tool(tool) {
+        targets
+    } else if is_mcp_write_tool(tool) {
+        path_like_strings(&raw["tool_input"])
+    } else {
+        return Ok(());
+    };
+
+    let protected = write_protected();
+    for target in targets.iter().filter(|t| !t.is_empty()) {
+        if let Some(hit) = protected_hit(target, &protected) {
+            let reason = format!(
+                "Path '{hit}' is part of Yana AI's safety surface. \
+                 Direct edits to rules, hooks, gates, guards, or the hook registry \
+                 must go through a human-reviewed PR, not an agent write tool. \
+                 Use `git diff` + PR if this change is intentional."
+            );
+            return Err(denial(reason, target, tool));
+        }
+    }
+    Ok(())
 }
 
 pub fn cmd_self_mod() -> i32 {
     let mut buf = String::new();
     if std::io::stdin().read_to_string(&mut buf).is_err() {
-        // Can't read payload — fail closed
-        let out = serde_json::json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason":
-                    "self-mod guard: could not read hook payload. Failing closed."
-            }
-        });
-        println!("{out}");
-        return 2;
+        // Cannot read the payload: fail closed.
+        return deny_json("self-mod guard: could not read hook payload. Failing closed.", "", "unknown");
     }
-
-    let event: HookEvent = serde_json::from_str(&buf).unwrap_or_default();
-    let tool = event.tool_name.as_deref().unwrap_or("");
-
-    // The signing key is secret to reads too; every other safety path is write-only.
-    if touches_signing_key(tool, &event.tool_input) {
-        let path = extract_path(&event.tool_input).unwrap_or_default();
-        return deny_json("Receipt signing key or its state directory (docs/RECEIPT-SIGNING.md).", &path, tool);
+    match evaluate(&buf) {
+        Ok(()) => 0,
+        Err(d) => deny_json(&d.reason, &d.path, &d.tool),
     }
-
-    // Only guard write-class tools — pass everything else straight through
-    if !is_write_tool(tool) {
-        return 0;
-    }
-
-    let target = match extract_path(&event.tool_input) {
-        Some(p) if !p.is_empty() => p,
-        _ => return 0, // no path in payload — not our concern
-    };
-
-    let protected = write_protected();
-    if let Some(hit) = protected_hit(&target, &protected) {
-        return deny_json(
-            &format!(
-                "Path '{hit}' is part of Yana AI's safety surface. \
-                 Direct edits to rules, hooks, gates, guards, or the hook registry \
-                 must go through a human-reviewed PR, not an agent write tool. \
-                 Use `git diff` + PR if this change is intentional."
-            ),
-            &target,
-            tool,
-        );
-    }
-
-    0
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn make_payload(tool: &str, path: &str) -> String {
-        serde_json::json!({
-            "tool_name": tool,
-            "tool_input": { "path": path }
-        })
-        .to_string()
-    }
-
-    fn run(payload: &str) -> i32 {
-        // parse directly without going through stdin in tests
-        let event: HookEvent = serde_json::from_str(payload).unwrap_or_default();
-        let tool = event.tool_name.as_deref().unwrap_or("");
-        if !is_write_tool(tool) {
-            return 0;
-        }
-        let target = match extract_path(&event.tool_input) {
-            Some(p) if !p.is_empty() => p,
-            _ => return 0,
-        };
-        let protected = write_protected();
-        if protected_hit(&target, &protected).is_some() {
-            return 2;
-        }
-        0
-    }
-
-    #[test]
-    fn reads_and_writes_of_the_signing_key_are_blocked() {
-        let input = |p: &str| ToolInput { path: Some(p.into()), ..Default::default() };
-        for tool in ["Read", "Grep", "Write", "Edit"] {
-            assert!(touches_signing_key(tool, &input("/h/.local/state/yana-ai/signing-key.hex")), "{tool}");
-        }
-        assert!(!touches_signing_key("Read", &input("src/main.rs")));
-        assert!(!touches_signing_key("Bash", &input("signing-key.hex")));
-    }
-
-    #[test]
-    fn blocks_rule_edit() {
-        assert_eq!(run(&make_payload("Write", "core/rules/00-meta.md")), 2);
-    }
-
-    #[test]
-    fn blocks_gate_edit() {
-        assert_eq!(run(&make_payload("str_replace_editor", "gates/truth_gate.md")), 2);
-    }
-
-    #[test]
-    fn blocks_hook_registry_edit() {
-        assert_eq!(
-            run(&make_payload("Edit", ".claude-plugin/hooks/hooks.json")),
-            2
-        );
-    }
-
-    #[test]
-    fn blocks_guard_source_edit() {
-        assert_eq!(
-            run(&make_payload("write_file", "src/guard/blast_radius.rs")),
-            2
-        );
-    }
-
-    #[test]
-    fn allows_normal_source_file() {
-        assert_eq!(run(&make_payload("Write", "src/main.rs")), 0);
-    }
-
-    #[test]
-    fn allows_docs_edit() {
-        assert_eq!(run(&make_payload("Edit", "docs/README.md")), 0);
-    }
-
-    #[test]
-    fn read_tool_always_passes() {
-        assert_eq!(run(&make_payload("Read", "core/rules/00-meta.md")), 0);
-    }
-
-    #[test]
-    fn blocks_absolute_path_to_rules() {
-        let _env = super::super::blast_paths::env_test_guard();
-        std::env::set_var("YANA_REPO_ROOT", "/workspaces/Yana-AI");
-        let result = run(&make_payload(
-            "Write",
-            "/workspaces/Yana-AI/core/rules/00-meta.md",
-        ));
-        std::env::remove_var("YANA_REPO_ROOT");
-        assert_eq!(result, 2);
-    }
-}
+mod tests;

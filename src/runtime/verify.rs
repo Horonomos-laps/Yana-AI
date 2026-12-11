@@ -236,9 +236,14 @@ fn scan_log<T: ChainedRecord>(
 
 /// Compares the log with the head the writer saved outside the checkout. A missing or
 /// shorter log, or a different line at that `seq`, means the end was cut off or rewritten.
-fn check_checkpoint<T>(path: &Path, label: &str, scan: &Scan<T>, problems: &mut Vec<Problem>) {
+fn check_checkpoint<T>(path: &Path, label: &str, scan: &Scan<T>, strict: bool, problems: &mut Vec<Problem>) {
     match checkpoint::read(path) {
         Err(error) => push(problems, "checkpoint_unreadable", format!("{label}: {error:#}")),
+        Ok(None) if strict && scan.signed > 0 => push(
+            problems,
+            "checkpoint_missing",
+            format!("{label} has signed records but no saved checkpoint, so a cut-off end cannot be detected (--strict)"),
+        ),
         Ok(None) => {}
         Ok(Some(saved)) => match scan.hashes.get(&saved.seq) {
             Some(hash) if *hash == saved.hash => {}
@@ -306,8 +311,8 @@ pub(crate) fn verify(root: &Path, options: &VerifyOptions) -> Result<VerifyRepor
         &keys,
         &mut problems,
     )?;
-    check_checkpoint(&receipts_path(root), "decision log", &decision_scan, &mut problems);
-    check_checkpoint(&execution_receipts_path(root), "execution log", &execution_scan, &mut problems);
+    check_checkpoint(&receipts_path(root), "decision log", &decision_scan, options.strict, &mut problems);
+    check_checkpoint(&execution_receipts_path(root), "execution log", &execution_scan, options.strict, &mut problems);
     check_started_and_completed(&execution_scan.items, &mut problems);
     if options.strict {
         for (label, legacy) in [("decision log", decision_scan.legacy), ("execution log", execution_scan.legacy)] {
@@ -798,6 +803,148 @@ mod tests {
         decide_n(&context(root.path()), 2);
         fs::remove_file(receipts_path(root.path())).unwrap();
         assert!(codes(&check(root.path())).contains(&"tail_truncated"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removing_a_symlink_to_the_log_directory_does_not_hide_the_pinned_log() {
+        let root = tempfile::tempdir().unwrap();
+        let real = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(real.path(), root.path().join(".yana-ai")).unwrap();
+        decide_n(&context(root.path()), 3);
+        assert!(check(root.path()).problems.is_empty());
+        fs::remove_file(root.path().join(".yana-ai")).unwrap(); // removes the link only
+        let after = check(root.path());
+        assert!(codes(&after).contains(&"tail_truncated"), "{:?}", after.problems);
+        assert_ne!(after.exit_code(), EXIT_INTACT);
+    }
+
+    #[test]
+    fn a_signed_log_without_a_checkpoint_is_a_problem_only_under_strict() {
+        let root = tempfile::tempdir().unwrap();
+        decide_n(&context(root.path()), 2);
+        fs::remove_file(checkpoint::checkpoint_file(&receipts_path(root.path())).unwrap()).unwrap();
+        assert!(!codes(&check(root.path())).contains(&"checkpoint_missing"), "an exported log has none");
+        let strict = verify(root.path(), &VerifyOptions { public_keys: vec![], strict: true }).unwrap();
+        assert!(codes(&strict).contains(&"checkpoint_missing"), "{:?}", strict.problems);
+    }
+
+    #[test]
+    fn an_unsigned_record_one_ahead_of_the_checkpoint_is_not_accepted() {
+        let root = tempfile::tempdir().unwrap();
+        let context = context(root.path());
+        decide_n(&context, 2);
+        let path = receipts_path(root.path());
+        let mut all = lines(&path);
+        let last = all.last().unwrap().clone();
+        let mut forged: serde_json::Value = serde_json::from_str(&last).unwrap();
+        forged["seq"] = 2.into();
+        forged["prev_hash"] = signing::sha256_hex(last.as_bytes()).into();
+        forged.as_object_mut().unwrap().remove("sig");
+        all.push(forged.to_string());
+        write_lines(&path, &all);
+        let decision = YanaAuthorityChain.authorize_tool(&context, &call("read_file", "npm test"));
+        assert!(matches!(decision, AuthorityDecision::Deny { .. }), "{decision:?}");
+        assert_eq!(lines(&path).len(), 3, "nothing was appended");
+    }
+
+    #[test]
+    fn a_one_ahead_record_with_a_bad_signature_or_a_foreign_key_is_not_accepted() {
+        for (name, mutate) in [
+            ("flipped signature", Box::new(|v: &mut serde_json::Value| {
+                let sig = v["sig"].as_str().unwrap().to_string();
+                let first = if sig.starts_with('0') { '1' } else { '0' };
+                v["sig"] = format!("{first}{}", &sig[1..]).into();
+            }) as Box<dyn Fn(&mut serde_json::Value)>),
+            ("foreign key id", Box::new(|v: &mut serde_json::Value| v["key_id"] = "0".repeat(16).into())),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let context = context(root.path());
+            decide_n(&context, 2);
+            let path = receipts_path(root.path());
+            let mut all = lines(&path);
+            let last = all.last().unwrap().clone();
+            let mut forged: serde_json::Value = serde_json::from_str(&last).unwrap();
+            forged["seq"] = 2.into();
+            forged["prev_hash"] = signing::sha256_hex(last.as_bytes()).into();
+            mutate(&mut forged);
+            all.push(forged.to_string());
+            write_lines(&path, &all);
+            let decision = YanaAuthorityChain.authorize_tool(&context, &call("read_file", "npm test"));
+            assert!(matches!(decision, AuthorityDecision::Deny { .. }), "{name}: {decision:?}");
+            assert_eq!(lines(&path).len(), 3, "{name}: nothing was appended");
+        }
+    }
+
+    #[test]
+    fn a_signed_record_one_ahead_of_the_checkpoint_is_accepted() {
+        let root = tempfile::tempdir().unwrap();
+        let context = context(root.path());
+        decide_n(&context, 3);
+        let path = receipts_path(root.path());
+        let all = lines(&path);
+        let behind = checkpoint::Checkpoint { seq: 1, hash: signing::sha256_hex(all[1].as_bytes()) };
+        checkpoint::write(&path, &behind).unwrap();
+        let decision = YanaAuthorityChain.authorize_tool(&context, &call("read_file", "npm test"));
+        assert!(!matches!(decision, AuthorityDecision::Deny { .. }), "{decision:?}");
+        assert_eq!(lines(&path).len(), 4);
+    }
+
+    #[test]
+    fn a_crlf_legacy_prefix_gets_the_same_digest_from_the_writer_and_the_verifier() {
+        let root = tempfile::tempdir().unwrap();
+        let path = receipts_path(root.path());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let legacy: Vec<String> = ["old-1", "old-2", "old-3"].iter().map(|id| legacy_decision(id)).collect();
+        fs::write(&path, format!("{}\r\n", legacy.join("\r\n"))).unwrap();
+        decide_n(&context(root.path()), 2);
+        let report = check(root.path());
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!((report.decisions_signed, report.decisions_legacy), (2, 3));
+    }
+
+    #[test]
+    fn a_crlf_terminated_signed_tail_still_chains() {
+        let root = tempfile::tempdir().unwrap();
+        let context = context(root.path());
+        decide_n(&context, 2);
+        let path = receipts_path(root.path());
+        let all = lines(&path);
+        fs::write(&path, format!("{}\r\n", all.join("\r\n"))).unwrap();
+        decide_n(&context, 1);
+        // Without the CR fix the append is refused, nothing is written and `check` stays quiet.
+        assert_eq!(lines(&path).len(), 3, "the third record was appended");
+        let report = check(root.path());
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.decisions_signed, 3);
+    }
+
+    #[test]
+    fn blank_crlf_lines_after_the_tail_do_not_change_the_chain() {
+        let root = tempfile::tempdir().unwrap();
+        let context = context(root.path());
+        decide_n(&context, 2);
+        let path = receipts_path(root.path());
+        let all = lines(&path);
+        fs::write(&path, format!("{}\r\n\r\n\u{a0}\r\n \r\n", all.join("\r\n"))).unwrap();
+        decide_n(&context, 1);
+        assert_eq!(lines(&path).iter().filter(|l| !l.trim().is_empty()).count(), 3, "the third record was appended");
+        let report = check(root.path());
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!(report.decisions_signed, 3);
+    }
+
+    #[test]
+    fn a_blank_legacy_line_made_of_unicode_whitespace_gets_the_same_digest() {
+        let root = tempfile::tempdir().unwrap();
+        let path = receipts_path(root.path());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let legacy = [legacy_decision("old-1"), "\u{a0}".to_string(), legacy_decision("old-2")];
+        fs::write(&path, format!("{}\n", legacy.join("\n"))).unwrap();
+        decide_n(&context(root.path()), 2);
+        let report = check(root.path());
+        assert!(report.problems.is_empty(), "{:?}", report.problems);
+        assert_eq!((report.decisions_signed, report.decisions_legacy), (2, 2));
     }
 
     #[test]

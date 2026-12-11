@@ -247,6 +247,66 @@ fn execution_receipt_is_recorded_and_correlates_with_the_authority_decision() {
     assert!(execution.completed_at >= execution.started_at);
 }
 
+/// Makes a receipt log unwritable by putting a directory where the file belongs.
+fn block_receipt_log(root: &std::path::Path, file_name: &str) {
+    std::fs::create_dir_all(root.join(".yana-ai").join(file_name)).unwrap();
+}
+
+/// An `Allow` whose authority receipt cannot be written is denied: the tool
+/// never runs, and the model is told why.
+#[test]
+fn allow_is_denied_when_the_authority_receipt_cannot_be_recorded() {
+    let root = tempfile::tempdir().unwrap();
+    block_receipt_log(root.path(), "authority-receipts.jsonl");
+    let executor_calls = Arc::new(AtomicUsize::new(0));
+    let turn = engine(
+        [
+            MockResponse::Tool(call("read_file")),
+            MockResponse::Text(vec!["done"]),
+        ],
+        Arc::new(AtomicUsize::new(0)),
+        Arc::clone(&executor_calls),
+    );
+
+    let outcome = turn
+        .run(request(root.path()), &CancellationToken::default(), &mut |_| {})
+        .unwrap();
+
+    assert_eq!(executor_calls.load(Ordering::SeqCst), 0, "the tool must not run");
+    let TurnOutcome::Completed { continuation_messages, .. } = outcome else {
+        panic!("expected the turn to complete with a denied tool result");
+    };
+    let result = continuation_messages[2].tool_result.as_ref().unwrap();
+    assert!(result.denied && result.is_error);
+    assert!(result.output.contains("receipt could not be recorded"), "{}", result.output);
+}
+
+/// The tool already ran by the time its execution receipt is written, so the
+/// turn stops with an error instead of carrying on with an unrecorded action.
+#[test]
+fn turn_stops_when_the_execution_receipt_cannot_be_recorded() {
+    let root = tempfile::tempdir().unwrap();
+    block_receipt_log(root.path(), "execution-receipts.jsonl");
+    let executor_calls = Arc::new(AtomicUsize::new(0));
+    let provider_calls = Arc::new(AtomicUsize::new(0));
+    let turn = engine(
+        [
+            MockResponse::Tool(call("read_file")),
+            MockResponse::Text(vec!["must not be reached"]),
+        ],
+        Arc::clone(&provider_calls),
+        Arc::clone(&executor_calls),
+    );
+
+    let error = turn
+        .run(request(root.path()), &CancellationToken::default(), &mut |_| {})
+        .unwrap_err();
+
+    assert!(matches!(error, TurnError::ReceiptFailed { .. }), "{error}");
+    assert_eq!(executor_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(provider_calls.load(Ordering::SeqCst), 1, "no second provider round");
+}
+
 /// Delegates every decision to the real chain, but cancels the shared
 /// token first — simulates a user cancelling in the instant between a
 /// tool call being proposed and the authority decision coming back, the

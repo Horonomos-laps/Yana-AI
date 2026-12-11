@@ -21,6 +21,7 @@
 //! closes the "looks innocent, wipes the repo" gap regex structurally cannot.
 
 use super::blast_paths::protected_hit;
+use super::key_paths::command_mentions_signing_key;
 use serde::Deserialize;
 use std::io::Read;
 use std::path::Path;
@@ -115,6 +116,11 @@ pub fn cmd_blast_radius() -> i32 {
             )
         }
     };
+
+    // The signing key is secret to reads too, so check before write operands.
+    if command_mentions_signing_key(&command) {
+        return deny_json("Blocked: command names the receipt signing key or its state directory (docs/RECEIPT-SIGNING.md).");
+    }
 
     let targets = extract_write_targets(&tokens, &command);
     if targets.is_empty() {

@@ -209,19 +209,27 @@ fn verify_receipt(public: &ed25519_dalek::VerifyingKey, body: &str, receipt: &st
     Verdict::Authentic { exit, key_id: fields.key_id, time: fields.time, id: fields.id }
 }
 
+/// Runs exactly the argv that gets signed, with no shell in between, so argument
+/// boundaries survive and `;`, `$()` and globs are not interpreted. Shell syntax
+/// needs an explicit `sh -c '...'`. Returns the exit code and stdout then stderr.
+fn run_argv(command: &[String]) -> (i32, String) {
+    let Some((program, args)) = command.split_first() else {
+        return (-1, "evidence run: no command given\n".to_string());
+    };
+    match Command::new(program).args(args).output() {
+        Ok(out) => {
+            let mut body = String::from_utf8_lossy(&out.stdout).into_owned();
+            body.push_str(&String::from_utf8_lossy(&out.stderr));
+            (out.status.code().unwrap_or(-1), body)
+        }
+        Err(e) => (-1, format!("evidence run: spawn failed: {e}\n")),
+    }
+}
+
 fn cmd_run(command: &[String]) -> Result<i32> {
     // Refuse before running anything if we cannot sign: never emit an unsigned receipt.
     let signer = signing::load_or_create_signer().context("cannot load or create the signing key; refusing to emit an unsigned receipt")?;
-    let joined = command.join(" ");
-    let result = Command::new("sh").arg("-c").arg(&joined).output();
-    let (exit, body) = match result {
-        Ok(out) => {
-            let mut b = String::from_utf8_lossy(&out.stdout).into_owned();
-            b.push_str(&String::from_utf8_lossy(&out.stderr));
-            (out.status.code().unwrap_or(-1), b)
-        }
-        Err(e) => (-1, format!("evidence run: spawn failed: {e}\n")),
-    };
+    let (exit, body) = run_argv(command);
     print!("{body}");
     let body = if body.ends_with('\n') {
         body
@@ -273,9 +281,12 @@ fn cmd_verify(public_key: &std::path::Path, receipt_file: Option<&std::path::Pat
 }
 
 fn cmd_public_key() -> Result<i32> {
-    let signer = signing::load_or_create_signer()?;
-    print!("{}", signing::public_key_text(&signer.public_key()));
-    eprintln!("key id: {}", signer.key_id());
+    // Creates the key pair on first use, then reports from the public file only,
+    // so nothing printed here is derived from the secret key.
+    signing::load_or_create_signer()?;
+    let public = signing::read_public_key_file(&signing::public_key_path()?)?;
+    print!("{}", signing::public_key_text(&public));
+    eprintln!("key id: {}", signing::key_id(&public));
     Ok(0)
 }
 
@@ -468,6 +479,16 @@ mod tests {
         for bad in [format!("{line} extra"), format!("{line} "), line.replacen(' ', "  ", 1)] {
             assert!(matches!(verify_receipt(&signer().public_key(), "ok\n", &bad), Verdict::Invalid(_)), "{bad}");
         }
+    }
+
+    #[test]
+    fn run_executes_the_signed_argv_without_a_shell() {
+        let (exit, body) = run_argv(&argv(&["echo", "a b;echo hacked", "$HOME"]));
+        assert_eq!(exit, 0);
+        assert_eq!(body, "a b;echo hacked $HOME\n");
+        assert_eq!(run_argv(&argv(&["sh", "-c", "echo $((1+1))"])), (0, "2\n".to_string()));
+        assert_eq!(run_argv(&[]).0, -1);
+        assert_eq!(run_argv(&argv(&["yana-no-such-program"])).0, -1);
     }
 
     #[test]

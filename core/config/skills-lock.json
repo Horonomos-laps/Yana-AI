@@ -9408,7 +9408,7 @@
     },
     "tdd-evidence": {
       "addedAt": "2026-06-26T09:51:44Z",
-      "computedHash": "95a64ddc32a728a010b1a4d93a5794758e6b3ceac582f5142c2c511a571dd23a",
+      "computedHash": "a4cd7f081b46b13fdb155a8de89badc6ba98cbec4c1ab4e9695b32d6b0e3224a",
       "localPath": "core/skills/tdd-evidence"
     },
     "tdd-workflow": {

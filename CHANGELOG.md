@@ -10,6 +10,19 @@ All notable changes to Yana AI release packs are documented here.
 
 ## Unreleased (1.5.7): install Yana once for every folder
 
+- Breaking: `yana-rt evidence run <cmd...>` now runs the arguments you give it
+  directly, the same argument list that the receipt signs. Before, it joined
+  them with spaces and ran the result through `sh -c`, so quoting was lost and
+  shell syntax was interpreted. For a pipeline or `&&`, write the shell out:
+  `yana-rt evidence run sh -c 'make && make test'`.
+- A tool call now stops, or is denied, when its signed authority record cannot
+  be written: an allowed decision becomes a denial, and a tool that ran but
+  whose execution record cannot be written stops the turn with an error.
+- Agent tool calls that name the receipt signing key or its state directory
+  are refused (Bash through the blast-radius guard, Read, Grep, Glob, Write and
+  Edit through the self-mod guard). A string-level check, not a sandbox.
+- `ed25519-dalek` 3 (curve25519-dalek 5.1), which fixes RUSTSEC-2026-0620.
+
 - `yana-ai install --global` adds Yana's hooks to each coding tool found on the
   machine, in its own user-level file: Claude Code, Codex, Gemini CLI,
   Antigravity CLI and Cursor. Projects need no install of their own. Existing

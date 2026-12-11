@@ -20,10 +20,8 @@
 //! surface. Every deny is appended to a tamper ledger so you have an audit
 //! trail of self-modification attempts.
 //!
-//! Honest scope: this is advisory (prompt-enforced hook). A fully
-//! compromised agent that skips hooks entirely bypasses it. But it closes
-//! the "one quiet str_replace weakens the gate" attack that is the most
-//! likely real-world self-modification path.
+//! Honest scope: advisory (a hook). An agent that skips hooks bypasses it,
+//! but it closes the "one quiet str_replace weakens the gate" path.
 
 use serde::Deserialize;
 use std::io::Read;
@@ -32,6 +30,7 @@ use std::path::PathBuf;
 // Re-use the same path-normalisation logic as blast_radius — repo-relative
 // folding so absolute paths don't slip through.
 use super::blast_paths::protected_hit;
+use super::key_paths::signing_key_path_hit;
 
 /// Protected prefixes for *write* operations — stricter than blast_radius
 /// because even a single-file write to these paths is dangerous.
@@ -89,7 +88,7 @@ struct HookEvent {
 
 fn deny_json(reason: &str, path: &str, tool: &str) -> i32 {
     let msg = format!(
-        "Blocked self-modification: tool '{}' tried to write '{}'. {}",
+        "Blocked self-modification: tool '{}' tried to access '{}'. {}",
         tool, path, reason
     );
     let out = serde_json::json!({
@@ -133,6 +132,8 @@ fn is_write_tool(name: &str) -> bool {
         name,
         "write_file"
             | "Write"
+            | "MultiEdit"
+            | "NotebookEdit"
             | "create_file"
             | "edit_file"
             | "Edit"
@@ -141,6 +142,15 @@ fn is_write_tool(name: &str) -> bool {
             | "overwrite_file"
             | "patch_file"
     )
+}
+
+fn is_read_tool(name: &str) -> bool {
+    matches!(name, "Read" | "Grep" | "Glob" | "read_file")
+}
+
+fn touches_signing_key(tool: &str, input: &ToolInput) -> bool {
+    (is_read_tool(tool) || is_write_tool(tool))
+        && extract_path(input).is_some_and(|p| signing_key_path_hit(&p))
 }
 
 pub fn cmd_self_mod() -> i32 {
@@ -161,6 +171,12 @@ pub fn cmd_self_mod() -> i32 {
 
     let event: HookEvent = serde_json::from_str(&buf).unwrap_or_default();
     let tool = event.tool_name.as_deref().unwrap_or("");
+
+    // The signing key is secret to reads too; every other safety path is write-only.
+    if touches_signing_key(tool, &event.tool_input) {
+        let path = extract_path(&event.tool_input).unwrap_or_default();
+        return deny_json("Receipt signing key or its state directory (docs/RECEIPT-SIGNING.md).", &path, tool);
+    }
 
     // Only guard write-class tools — pass everything else straight through
     if !is_write_tool(tool) {
@@ -217,6 +233,16 @@ mod tests {
             return 2;
         }
         0
+    }
+
+    #[test]
+    fn reads_and_writes_of_the_signing_key_are_blocked() {
+        let input = |p: &str| ToolInput { path: Some(p.into()), ..Default::default() };
+        for tool in ["Read", "Grep", "Write", "Edit"] {
+            assert!(touches_signing_key(tool, &input("/h/.local/state/yana-ai/signing-key.hex")), "{tool}");
+        }
+        assert!(!touches_signing_key("Read", &input("src/main.rs")));
+        assert!(!touches_signing_key("Bash", &input("signing-key.hex")));
     }
 
     #[test]

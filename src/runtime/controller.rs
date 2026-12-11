@@ -81,6 +81,10 @@ pub(crate) enum TurnError {
     ToolRoundLimit {
         limit: usize,
     },
+    /// The tool ran but its signed execution receipt could not be written.
+    ReceiptFailed {
+        reason: String,
+    },
     MultipleToolCallsUnsupported {
         count: usize,
     },
@@ -95,6 +99,9 @@ impl fmt::Display for TurnError {
             Self::Provider(message) => write!(formatter, "provider failed: {message}"),
             Self::ToolRoundLimit { limit } => {
                 write!(formatter, "tool-call round limit reached ({limit})")
+            }
+            Self::ReceiptFailed { reason } => {
+                write!(formatter, "the tool ran, but its signed execution receipt could not be recorded, so the turn stopped: {reason}")
             }
             Self::MultipleToolCallsUnsupported { count } => {
                 write!(
@@ -157,7 +164,8 @@ pub(crate) fn execute_approved_tool(
         result.is_error,
         started_at,
         completed_at,
-    );
+    )
+    .map_err(|error| TurnError::ReceiptFailed { reason: format!("{error:#}") })?;
     emit(RuntimeEvent::ToolCompleted(result.clone()));
     Ok(result)
 }
@@ -297,7 +305,7 @@ impl TurnEngine {
                                 self.executor.execute(&request.context, &call)
                             };
                             let completed_at = Utc::now();
-                            super::receipt::record_execution(
+                            if let Err(error) = super::receipt::record_execution(
                                 &request.context,
                                 decision_id,
                                 &call.name,
@@ -306,7 +314,11 @@ impl TurnEngine {
                                 result.is_error,
                                 started_at,
                                 completed_at,
-                            );
+                            ) {
+                                return Err(TurnError::ReceiptFailed {
+                                    reason: format!("{error:#}"),
+                                });
+                            }
                             emit(RuntimeEvent::ToolCompleted(result.clone()));
                             push_tool_result(&mut request.messages, &result);
                             tool_results.push(result);

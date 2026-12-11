@@ -370,7 +370,7 @@ mod tests {
 
     fn execute(context: &TurnContext, decision_id: Option<String>) {
         let now = Utc::now();
-        record_execution(context, decision_id, "read_file", "in", "out", false, now, now);
+        record_execution(context, decision_id, "read_file", "in", "out", false, now, now).unwrap();
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
         let context = context(root.path());
         let (_, id) = decide(&context, "read_file");
         let early = Utc::now() - Duration::minutes(5);
-        record_execution(&context, Some(id), "read_file", "in", "out", false, early, early);
+        record_execution(&context, Some(id), "read_file", "in", "out", false, early, early).unwrap();
         let report = check(root.path());
         assert!(report.problems.iter().any(|p| p.code == "execution_before_decision"));
     }

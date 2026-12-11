@@ -50,6 +50,7 @@ default = ["cli", "mcp"]
 cli = [
   "clap", "uuid", "chrono", "shell-words", "glob", "walkdir",
   "anyhow", "unicode-normalization", "liteparse", "ureq", "noyalib", "sha2",
+  "ed25519-dalek", "getrandom",
   "ratatui", "crossterm", "url", "unicode-width",
   "tree-sitter", "tree-sitter-rust", "tree-sitter-typescript",
   "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-go",
@@ -108,6 +109,12 @@ ureq       = { version = "3", features = ["json"],   optional = true }
 # deserialization, fixed in 0.0.53).
 noyalib    = { version = "0.0.64",                   optional = true }
 sha2       = { version = "0.11",                     optional = true }
+# Receipt signing (src/evidence/signing.rs). ed25519-dalek 2.x depends on sha2 0.10 for its
+# internal SHA-512, so a second sha2 major is in the tree (already was, via other crates).
+# `getrandom` supplies the 32-byte secret and the 128-bit receipt ids straight from the OS,
+# so no `rand` crate is pulled in.
+ed25519-dalek = { version = "2",                     optional = true }
+getrandom  = { version = "0.3",                      optional = true }
 libc       = { version = "0.2",                      optional = true }
 url        = { version = "2",                        optional = true }
 # SQLite for the session database (WS4). Pinned exactly (rule 44) and with

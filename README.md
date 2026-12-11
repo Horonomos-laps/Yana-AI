@@ -56,8 +56,8 @@
 <table>
   <tr>
     <td align="center" width="20%"><h3>46</h3><sub>runtime subcommands<br>in one Rust binary</sub></td>
-    <td align="center" width="20%"><h3>66</h3><sub>tool-call hooks<br>Pre, Post and Stop</sub></td>
-    <td align="center" width="20%"><h3>296</h3><sub>core files<br>pinned by SHA-256</sub></td>
+    <td align="center" width="20%"><h3>67</h3><sub>tool-call hooks<br>Pre, Post and Stop</sub></td>
+    <td align="center" width="20%"><h3>303</h3><sub>core files<br>pinned by SHA-256</sub></td>
     <td align="center" width="20%"><h3>100 agents</h3><sub>specialist personas</sub></td>
     <td align="center" width="20%"><h3>2,036 skills</h3><sub>working knowledge,<br>no permissions</sub></td>
   </tr>
@@ -158,13 +158,13 @@ feature-complete. `Experimental` means opt-in and not independently verified.
 
 ```text
 core/
-├── hooks/    # 66 PreToolUse / PostToolUse / Stop hooks; settings.json picks which run
+├── hooks/    # 67 PreToolUse / PostToolUse / Stop hooks; settings.json picks which run
 ├── rules/    # 71 rules, most are guidance the agent applies; hooks enforce a subset
 ├── agents/   # 100 specialist agents
 ├── skills/   # 2,036 skills
 ├── commands/ # 170 Claude Code slash commands
 └── config/
-    └── core-lock.json    # SHA-256 manifest — 296 core files pinned
+    └── core-lock.json    # SHA-256 manifest — 303 core files pinned
 ```
 
 ## Under the hood

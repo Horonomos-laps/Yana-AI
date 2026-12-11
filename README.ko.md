@@ -56,8 +56,8 @@
 <table>
   <tr>
     <td align="center" width="20%"><h3>46</h3><sub>런타임 하위 명령<br>Rust 바이너리 하나</sub></td>
-    <td align="center" width="20%"><h3>66</h3><sub>도구 호출 hook<br>Pre, Post, Stop</sub></td>
-    <td align="center" width="20%"><h3>296</h3><sub>핵심 파일<br>SHA-256으로 고정</sub></td>
+    <td align="center" width="20%"><h3>67</h3><sub>도구 호출 hook<br>Pre, Post, Stop</sub></td>
+    <td align="center" width="20%"><h3>303</h3><sub>핵심 파일<br>SHA-256으로 고정</sub></td>
     <td align="center" width="20%"><h3>100</h3><sub>전문 에이전트</sub></td>
     <td align="center" width="20%"><h3>2,036</h3><sub>작업 지식 스킬,<br>권한 없음</sub></td>
   </tr>
@@ -156,13 +156,13 @@ flowchart LR
 
 ```text
 core/
-├── hooks/    # 66개 PreToolUse / PostToolUse / Stop hook, 실행 대상은 settings.json이 정함
+├── hooks/    # 67개 PreToolUse / PostToolUse / Stop hook, 실행 대상은 settings.json이 정함
 ├── rules/    # 71개 rule, 대부분 에이전트가 스스로 따르는 지침, 일부만 hook이 강제
 ├── agents/   # 100개 전문 에이전트
 ├── skills/   # 2,036개 스킬
 ├── commands/ # 170개 Claude Code 슬래시 명령
 └── config/
-    └── core-lock.json    # SHA-256 manifest, 핵심 파일 296개 고정
+    └── core-lock.json    # SHA-256 manifest, 핵심 파일 303개 고정
 ```
 
 ## 내부 구조

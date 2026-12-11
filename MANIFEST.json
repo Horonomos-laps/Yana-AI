@@ -373,7 +373,7 @@
     },
     "hooks": {
       "status": "imported",
-      "count": 66,
+      "count": 67,
       "actual_present": [
         "core/hooks/agent-arbitration.sh",
         "core/hooks/agent-budget-gate.sh",
@@ -407,6 +407,7 @@
         "core/hooks/gitnexus-hook.js",
         "core/hooks/guard-blast-radius.sh",
         "core/hooks/guard-destructive.sh",
+        "core/hooks/guard-self-mod.sh",
         "core/hooks/hook-timeout-guard.sh",
         "core/hooks/infra-review-reminder.sh",
         "core/hooks/intent-inference.sh",
@@ -2811,7 +2812,7 @@
   "skills_count": 2036,
   "skills_stubs_archived": 88,
   "agents_count": 100,
-  "hooks_count": 66,
+  "hooks_count": 67,
   "scripts_count": 141,
   "commands_count": 170,
   "rules_count": 71

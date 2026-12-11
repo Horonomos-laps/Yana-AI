@@ -22,11 +22,6 @@
 </p>
 
 <p align="center">
-  <a href="https://merx.help/shield"><img src="https://merx.help/badge/A+.svg" alt="AgentShield Security" height="20"></a>
-  <a href="https://launchindex.io/tool/yana-ai"><img src="https://launchindex.io/badge/yana-ai.svg" alt="Verified Launch on LaunchIndex" height="20"></a>
-</p>
-
-<p align="center">
   <a href="README.md">English</a> ·
   <a href="README.vi.md">Tiếng Việt</a> ·
   <a href="README.ko.md"><strong>한국어</strong></a> ·
@@ -146,7 +141,7 @@ flowchart LR
 | **[Harness adapters](adapters)** | Claude Code, Codex, Cursor, Antigravity. 강제 수준은 호스트마다 다릅니다. | ![호스트별 상이](https://img.shields.io/badge/사용_중-호스트별_상이-2e8b75) |
 | **[지식 계층](core/skills)** | 에이전트에게 일하는 방법을 가르치는 에이전트, 스킬, 명령, 규칙. 권한은 부여하지 않습니다. 수는 아래 트리에 있습니다. | ![사용 중](https://img.shields.io/badge/-사용_중-2e8b75) |
 | **[Yana OS](src/os)** | 로컬 관리 계층: 에이전트 신원, 자율 수준, 할당량, 상태, 격리. | ![개발 중](https://img.shields.io/badge/-개발_중-d97706) |
-| **[Yana Wheelbot](https://github.com/yanacuti1121/yana-wheelbot)** | ESP32-S3 로봇 플랫폼, 별도 저장소. | ![실험](https://img.shields.io/badge/-실험-dc2626) |
+| **[Yana Wheelbot](https://github.com/Horonomos-laps/yana-wheelbot)** | ESP32-S3 로봇 플랫폼, 별도 저장소. | ![실험](https://img.shields.io/badge/-실험-dc2626) |
 
 `사용 중`은 배포되어 쓰이는 상태입니다. `개발 중`은 실제 코드가 있지만 기능이 완성되지
 않은 상태입니다. `실험`은 선택 사용이며 독립 검증을 거치지 않은 상태입니다.

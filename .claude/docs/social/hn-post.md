@@ -38,8 +38,8 @@ The Rust runtime (yana-rt) is up to ~12x faster than the Python equivalent on bo
 
 Total: 1,026,000 lines, 15,502 files. One person, one month.
 
-Repo: https://github.com/yanacuti1121/yana-ai
-Docs: https://yanacuti1121.github.io/yana-ai/
+Repo: https://github.com/Horonomos-laps/Yana-AI
+Docs: https://yana.horonomos.com
 
 Happy to go deep on any of the gate implementations or the Rust architecture.
 ```

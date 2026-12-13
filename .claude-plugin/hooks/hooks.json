@@ -33,7 +33,7 @@
           {
             "type": "command",
             "command": "yana-rt guard self-mod",
-            "matcher": "Write|Edit|str_replace_based_edit|str_replace_editor|create_file|overwrite_file"
+            "matcher": "Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob|str_replace_based_edit|str_replace_editor|create_file|overwrite_file"
           },
           {
             "type": "command",

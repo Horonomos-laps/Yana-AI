@@ -1008,10 +1008,21 @@ enum AuthorityAction {
     /// workspace, made before it started. Also reports log lines that cannot
     /// be read (the plain `receipts` view skips them silently). Read-only.
     /// Exit 0 = intact, 2 = problems found, 1 = error; only 0 means intact.
-    /// This is a consistency check, not tamper-proofing.
+    /// Every record written since signing was added must carry a valid Ed25519
+    /// signature and link to the previous line, so deleting, reordering, inserting or
+    /// editing a record is reported. Lines from before signing are "legacy": counted
+    /// and NOT verified. Cutting off the end of a log is not detectable from the log;
+    /// the printed head can be pinned elsewhere to catch it.
     Verify {
         #[arg(long)]
         json: bool,
+        /// Public key file (64 lowercase hex characters + LF) to check signatures against.
+        /// Repeat for rotated keys. Without it the local public key is used.
+        #[arg(long = "public-key")]
+        public_key: Vec<std::path::PathBuf>,
+        /// Treat legacy (unsigned) lines as problems.
+        #[arg(long)]
+        strict: bool,
     },
     /// List durable pending approvals (Authority Hardening item #5) — a
     /// remote-client turn paused awaiting a human decision, and every
@@ -1528,7 +1539,7 @@ fn dispatch() {
                     }
                 }
             }
-            AuthorityAction::Verify { json } => match runtime::cmd_authority_verify(json) {
+            AuthorityAction::Verify { json, public_key, strict } => match runtime::cmd_authority_verify(json, &public_key, strict) {
                 Ok(code) => std::process::exit(code),
                 Err(error) => {
                     eprintln!("[authority] {error:#}");

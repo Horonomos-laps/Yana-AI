@@ -4,7 +4,7 @@
 //!
 //! Scope, deliberately narrow (BMAD-YANA-CAPABILITY-MATRIX.md row 13,
 //! corrected): this does NOT replace or compete with `crate::evidence`'s
-//! HMAC-signed command receipts (`evidence run`/`evidence verify`, this
+//! Ed25519-signed command receipts (`evidence run`/`evidence verify`, this
 //! module's sibling in `mod.rs`) or `crate::capability::evidence::ToolEvidence`
 //! — both are real, already stronger for what they each guarantee, and
 //! untouched by this module. This answers one narrow question only: what is

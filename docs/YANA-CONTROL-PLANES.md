@@ -50,7 +50,7 @@ on real, running infrastructure already in this codebase:
 
 | Need | Already built | File |
 |---|---|---|
-| Evidence a command actually ran | HMAC-signed receipt, `yana-rt evidence run` | `src/evidence/mod.rs`, `crypto.rs` |
+| Evidence a command actually ran | Ed25519-signed receipt, `yana-rt evidence run`; authority records signed and chained (`docs/RECEIPT-SIGNING.md`) | `src/evidence/mod.rs`, `signing.rs`, `src/runtime/receipt.rs` |
 | Human approval gate before mutation | y/N gate, guard-denial has no override | `src/chat/tui/approval.rs` |
 | Typed event bus | `yana-rt bus emit/read/reply/inbox`, JSONL | `src/bus.rs` |
 | Long-term structured memory | `L3Fact` (key/value/tags/confidence/scope/promoted) | `src/memory.rs` |

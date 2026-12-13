@@ -10,6 +10,80 @@ All notable changes to Yana AI release packs are documented here.
 
 ## Unreleased (1.5.7): install Yana once for every folder
 
+- Breaking: `yana-rt evidence run <cmd...>` now runs the arguments you give it
+  directly, the same argument list that the receipt signs. Before, it joined
+  them with spaces and ran the result through `sh -c`, so quoting was lost and
+  shell syntax was interpreted. For a pipeline or `&&`, write the shell out:
+  `yana-rt evidence run sh -c 'make && make test'`.
+- A tool call now stops, or is denied, when its signed authority record cannot
+  be written: an allowed decision becomes a denial, and a tool that ran but
+  whose execution record cannot be written stops the turn with an error.
+- Agent tool calls that name the receipt signing key or its state directory
+  are refused (Bash through the blast-radius guard, Read, Grep, Glob, Write and
+  Edit through the self-mod guard). A string-level check, not a sandbox.
+- The self-mod guard is wired into this repo's `.claude/settings.json`. It now
+  also checks NotebookEdit (`notebook_path`), Grep (including a search rooted
+  above the state directory), Glob (its start directory and pattern) and MCP
+  tools, resolves relative, `~`, `$HOME` and `$XDG_STATE_HOME` spellings and
+  symlinks (also a symlinked `YANA_STATE_DIR`), ignores case, and refuses a
+  payload that is empty, not an object, or whose file tool has a path field of
+  the wrong type. Agent write tools, and MCP tools with a write word in their
+  name, cannot edit the `.yana-ai/` receipt logs or the live hook wiring
+  (`.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/`,
+  `.codex/hooks/`, `.codex/hooks.json`). MCP free text is checked only for a
+  literal key file name. Absolute paths are matched against the project root,
+  not the shell's current directory. Common Bash write forms aimed at those
+  paths are refused by the blast-radius guard; it does not recognize every
+  shell write.
+- Without `yana-rt` on PATH, the blast-radius hook still refuses commands that
+  name the signing key, and a `yana-rt` that crashes, or an unexpected failure inside
+  the wrapper script, now blocks instead of allowing. `YANA_BLAST_BYPASS=1` is kept, and each use is now logged to
+  `.claude/state/blast-bypass.log` and shown to the session. Known limits are
+  listed in docs/RECEIPT-SIGNING.md.
+- `YANA_TIMEOUT_BYPASS=1` no longer switches off the signing-key and wiring
+  guards (`guard-self-mod.sh`, `guard-blast-radius.sh`); it is ignored for
+  them. Every use of it is logged to `.claude/state/hook-timeouts.log`. For
+  those two hooks the wrapper now also blocks (exit 2) when the hook is killed
+  by the timeout, when `YANA_HOOK_TIMEOUT` is invalid, when no temp file can be
+  created, when the script is missing or when it exits with anything but 0 or 2.
+  Before, those cases returned 124, 125 or 1 and let the tool call through.
+- The MCP check in `guard-self-mod.sh` was rebuilt. Every `mcp__*` tool is
+  checked unless its own name says it only reads. Every string value and
+  object key is a candidate (strings of any length, embedded JSON, patch
+  headers, and the words of a shell tool's command), and each is tested as
+  given, percent-decoded, without a `file:` URI wrapper, with `\` read as `/`,
+  without trailing dots and spaces, and joined to the working directory when it
+  is a relative path. A project root with a space in it no longer skips the check.
+- Fixed a race on first use of the signing key: threads of one process wrote
+  the public key through a temp file named only after the process id, so one
+  rename could fail with "cannot install public key". Each call now uses a
+  temp file of its own. The secret key itself was already created atomically.
+- `ed25519-dalek` 3 (curve25519-dalek 5.1), which fixes RUSTSEC-2026-0620.
+- Each tool run now writes a signed `started` execution record before the tool
+  runs and a completion record after it. If the start record cannot be written
+  the tool does not run; a start with no completion is reported by
+  `authority verify` as `execution_incomplete`.
+- Receipt logs keep a head checkpoint (`seq` and hash) in the state directory,
+  outside the checkout. Yana checks it before each append, and `authority
+  verify` reports `tail_truncated` when lines were cut off the end of a log.
+- Records with a field outside the schema are rejected as unreadable.
+- `YANA_STATE_DIR` must be absolute, outside the working directory and any git
+  checkout; on Unix the directory must be owned by the user and not writable
+  by group or others. Breaking for setups that pointed it at a relative or
+  in-repo path.
+- The first signed record now binds every legacy line, not only the last one,
+  with the same line endings (CRLF included) in the writer and the verifier.
+  This only affects signed logs written by earlier builds of this branch,
+  which were never released: such logs are not accepted by the current
+  verifier and there is no compatibility path (see docs/RECEIPT-SIGNING.md).
+- `YANA_STATE_DIR` is resolved through every symlink before the checks, and the
+  resolved path is used. The checkpoint file name no longer depends on whether
+  the log's directory resolves, so removing a symlink to `.yana-ai` cannot hide
+  a pinned log. A checkpoint recovery of one record needs a valid signature on
+  that record. `authority verify --strict` reports a signed log with no
+  checkpoint. Log appends are synced to disk and the checkpoint directory is
+  synced after each rename.
+
 - `yana-ai install --global` adds Yana's hooks to each coding tool found on the
   machine, in its own user-level file: Claude Code, Codex, Gemini CLI,
   Antigravity CLI and Cursor. Projects need no install of their own. Existing

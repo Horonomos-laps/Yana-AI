@@ -13,8 +13,9 @@
 use std::path::{Component, Path, PathBuf};
 
 /// Repo root used to strip absolute paths back to repo-relative form.
-/// Defaults to the current working directory (where the hook runs = repo root
-/// under Claude Code). Override with YANA_REPO_ROOT for tests or odd layouts.
+/// Order: YANA_REPO_ROOT (tests, odd layouts), then CLAUDE_PROJECT_DIR (set by
+/// Claude Code to the project root, so it stays right after the agent runs
+/// `cd src`), then the current working directory.
 ///
 /// Reads $PWD, not std::env::current_dir() — this was the absolute-path
 /// bypass regression (2026-07-03): current_dir() calls getcwd(), which
@@ -30,6 +31,7 @@ use std::path::{Component, Path, PathBuf};
 /// to, unresolved — the same logical form a typed command path would use.
 fn repo_root() -> PathBuf {
     std::env::var("YANA_REPO_ROOT")
+        .or_else(|_| std::env::var("CLAUDE_PROJECT_DIR"))
         .or_else(|_| std::env::var("PWD"))
         .map(PathBuf::from)
         .ok()
@@ -50,6 +52,13 @@ fn repo_relative(raw: &str) -> String {
     if folded.is_absolute() {
         let root = lexical_fold(&repo_root());
         if let Ok(stripped) = folded.strip_prefix(&root) {
+            return stripped.to_string_lossy().into_owned();
+        }
+        // Case-insensitive file systems accept `/HOME/User/Repo/...` for the
+        // real root, so retry with both sides lowered. The caller lowers the
+        // rest of the comparison anyway.
+        let lowered = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+        if let Ok(stripped) = lowered(&folded).strip_prefix(lowered(&root)) {
             return stripped.to_string_lossy().into_owned();
         }
         return folded.to_string_lossy().into_owned();
@@ -83,7 +92,9 @@ fn lexical_fold(p: &Path) -> PathBuf {
 pub fn protected_hit(raw: &str, protected: &[String]) -> Option<String> {
     let rel = repo_relative(raw);
     for p in protected {
-        if matches_prefix(&rel, p) || matches_prefix(raw, p) {
+        // Case-insensitive: macOS and Windows file systems ignore case.
+        let p_lower = p.to_lowercase();
+        if matches_prefix(&rel.to_lowercase(), &p_lower) || matches_prefix(&raw.to_lowercase(), &p_lower) {
             return Some(p.clone());
         }
     }
@@ -170,6 +181,37 @@ mod tests {
     }
 
     #[test]
+    fn absolute_path_is_protected_when_the_hook_runs_from_a_subdirectory() {
+        let _env = env_test_guard();
+        std::env::remove_var("YANA_REPO_ROOT");
+        let prior_pwd = std::env::var("PWD").ok();
+        let prior_dir = std::env::var("CLAUDE_PROJECT_DIR").ok();
+        std::env::set_var("PWD", "/work/repo/src");
+        std::env::set_var("CLAUDE_PROJECT_DIR", "/work/repo");
+        let hit = protected_hit("/work/repo/.claude/settings.json", &[".claude/settings.json".to_string()]);
+        match prior_pwd {
+            Some(v) => std::env::set_var("PWD", v),
+            None => std::env::remove_var("PWD"),
+        }
+        match prior_dir {
+            Some(v) => std::env::set_var("CLAUDE_PROJECT_DIR", v),
+            None => std::env::remove_var("CLAUDE_PROJECT_DIR"),
+        }
+        assert!(hit.is_some(), "the project root, not the shell's cwd, anchors absolute paths");
+    }
+
+    #[test]
+    fn absolute_path_is_protected_when_the_root_differs_only_in_case() {
+        let _env = env_test_guard();
+        std::env::set_var("YANA_REPO_ROOT", "/workspaces/Yana-AI");
+        let upper = protected_hit("/WORKSPACES/yana-ai/Core/Rules/x.md", &prot());
+        let sibling = protected_hit("/WORKSPACES/yana-ai/core/rulesets/x.md", &prot());
+        std::env::remove_var("YANA_REPO_ROOT");
+        assert!(upper.is_some(), "a differently cased root must not hide a protected path");
+        assert!(sibling.is_none(), "a sibling directory is still not protected");
+    }
+
+    #[test]
     fn absolute_path_via_pwd_fallback_with_symlinked_cwd_is_protected() {
         // THE 2026-07-03 REGRESSION: the test above only ever exercised the
         // YANA_REPO_ROOT override branch, never the default fallback — so it
@@ -185,6 +227,7 @@ mod tests {
         // return) without needing an actual symlinked directory on disk.
         let _env = env_test_guard();
         std::env::remove_var("YANA_REPO_ROOT");
+        std::env::remove_var("CLAUDE_PROJECT_DIR");
         let prior_pwd = std::env::var("PWD").ok();
         std::env::set_var("PWD", "/var/folders/fake/tmp.abc123");
         let hit = protected_hit("/var/folders/fake/tmp.abc123/core/rules/00-meta.md", &prot());

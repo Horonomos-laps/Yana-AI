@@ -96,8 +96,8 @@ These all forward straight to the Rust runtime (`yana-rt`) under the hood.
 | `yana-ai eval run <id>` | Evaluate a task's recorded evidence |
 | `yana-ai eval judge ...` | Judge evidence against a PASS/FAIL rubric |
 | `yana-ai eval schema` | Print the evidence schema |
-| `yana-ai evidence run <cmd...>` | Run a command, emit an HMAC-signed receipt as Truth Gate evidence |
-| `yana-ai evidence verify` | Verify a signed receipt from stdin |
+| `yana-ai evidence run <cmd...>` | Run a command, emit an Ed25519-signed receipt as Truth Gate evidence |
+| `yana-ai evidence verify --public-key <file> [--receipt <file>]` | Verify a signed receipt against a public key (stdin if no --receipt). `evidence public-key` prints the key. See docs/RECEIPT-SIGNING.md |
 | `yana-ai memory store ...` / `get <key>` / `list` | L3 shared memory — workspace-level facts across sessions |
 | `yana-ai memory promote <key>` | Promote an L2 session fact to L1 (permanent) |
 | `yana-ai memory import` | Import L2 session facts |

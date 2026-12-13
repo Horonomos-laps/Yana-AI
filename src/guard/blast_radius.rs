@@ -21,6 +21,7 @@
 //! closes the "looks innocent, wipes the repo" gap regex structurally cannot.
 
 use super::blast_paths::protected_hit;
+use super::key_paths::command_mentions_signing_key;
 use serde::Deserialize;
 use std::io::Read;
 use std::path::Path;
@@ -59,6 +60,8 @@ fn protected_prefixes() -> Vec<String> {
         ".git".to_string(),
         "memory/L1_atomic".to_string(),
     ];
+    v.extend(super::key_paths::receipt_log_paths());
+    v.extend(super::key_paths::live_wiring_paths());
     if let Ok(extra) = std::env::var("YANA_BLAST_PROTECTED") {
         v.extend(extra.split(':').filter(|s| !s.is_empty()).map(String::from));
     }
@@ -115,6 +118,11 @@ pub fn cmd_blast_radius() -> i32 {
             )
         }
     };
+
+    // The signing key is secret to reads too, so check before write operands.
+    if command_mentions_signing_key(&command) {
+        return deny_json("Blocked: command names the receipt signing key or its state directory (docs/RECEIPT-SIGNING.md).");
+    }
 
     let targets = extract_write_targets(&tokens, &command);
     if targets.is_empty() {
@@ -257,37 +265,4 @@ fn count_path(p: &Path, cap: usize) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn targets(cmd: &str) -> Vec<String> {
-        let toks = shell_words::split(cmd).unwrap();
-        extract_write_targets(&toks, cmd)
-    }
-
-    #[test]
-    fn detects_find_delete_that_regex_guard_misses() {
-        // The whole point: no `rm -rf` here, but it's a mass delete.
-        assert_eq!(targets("find . -delete"), vec!["."]);
-        assert_eq!(targets("find ./build -exec rm {} +"), vec!["./build"]);
-    }
-
-    #[test]
-    fn detects_redirection_truncate() {
-        assert_eq!(targets("echo x > important.db"), vec!["important.db"]);
-        assert_eq!(targets("cat a >> log.txt"), vec!["log.txt"]);
-    }
-
-    #[test]
-    fn ignores_read_only_commands() {
-        assert!(targets("grep -r foo .").is_empty());
-        assert!(targets("cat ./big.log").is_empty());
-        assert!(targets("ls -la /etc").is_empty());
-    }
-
-    #[test]
-    fn rm_collects_every_path_operand() {
-        assert_eq!(targets("rm a b c"), vec!["a", "b", "c"]);
-        assert_eq!(targets("rm -rf build"), vec!["build"]); // flags dropped
-    }
-}
+mod tests;

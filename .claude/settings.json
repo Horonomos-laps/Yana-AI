@@ -80,6 +80,15 @@
         ]
       },
       {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob|read_file|write_file|edit_file|patch_file|str_replace_based_edit|str_replace_editor|create_file|overwrite_file|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "YANA_GUARDED_HOOK=\"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-self-mod.sh\" bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/hook-timeout-guard.sh\""
+          }
+        ]
+      },
+      {
         "matcher": "Bash|Write|Edit|MultiEdit|WebFetch",
         "hooks": [
           {

@@ -154,6 +154,33 @@ pub(crate) enum AuthorityDecision {
     },
 }
 
+/// Records `decision` and returns it. If the receipt cannot be signed and
+/// written, an `Allow` becomes a `Deny`: no power is granted without a signed
+/// record of it. A `Deny` or approval request grants nothing, so for those a
+/// failed write is only warned about.
+fn recorded(
+    decision_id: &str,
+    context: &TurnContext,
+    capability: &str,
+    decision: AuthorityDecision,
+    lease_id: Option<String>,
+) -> AuthorityDecision {
+    let Err(error) = super::receipt::record(decision_id, context, capability, &decision, lease_id)
+    else {
+        return decision;
+    };
+    if !matches!(decision, AuthorityDecision::Allow { .. }) {
+        eprintln!("[yana-rt] warning: could not record authority decision receipt: {error:#}");
+        return decision;
+    }
+    // The cause (paths, key state) goes to stderr, not to the model.
+    eprintln!("[yana-rt] authority decision receipt could not be recorded: {error:#}");
+    AuthorityDecision::Deny {
+        authority: AuthorityLayer::YanaControlPlane,
+        reason: "denied because the authority decision receipt could not be recorded".to_string(),
+    }
+}
+
 /// An `Allow` that rests on a lease: narrowed by a declared intent, and
 /// recorded with the lease as its evidence only if it is still an `Allow`
 /// afterwards.
@@ -171,8 +198,7 @@ fn allow_through_lease(
         AuthorityDecision::Allow { decision_id: Some(decision_id.clone()) },
     );
     let evidence = matches!(decision, AuthorityDecision::Allow { .. }).then_some(lease_id);
-    super::receipt::record(&decision_id, context, capability, &decision, evidence);
-    decision
+    recorded(&decision_id, context, capability, decision, evidence)
 }
 
 /// A call the away mode could not approve: neither run nor refused for good.
@@ -186,8 +212,7 @@ fn parked_decision(context: &TurnContext, capability: &str, reason: &str) -> Aut
             "parked for the person, who is away ({reason}). It waits in a queue they will see; do not try it again, and carry on with work that does not need it"
         ),
     };
-    super::receipt::record(&decision_id, context, capability, &decision, None);
-    decision
+    recorded(&decision_id, context, capability, decision, None)
 }
 
 /// The `path` argument of a file write or patch, the one other thing a level
@@ -269,8 +294,7 @@ impl YanaAuthorityChain {
     ) -> AuthorityDecision {
         if let decision @ AuthorityDecision::Deny { .. } = self.preflight_turn(context) {
             let decision_id = uuid::Uuid::new_v4().to_string();
-            super::receipt::record(&decision_id, context, &call.name, &decision, None);
-            return decision;
+            return recorded(&decision_id, context, &call.name, decision, None);
         }
 
         let registry = manifest();
@@ -280,8 +304,7 @@ impl YanaAuthorityChain {
                 authority: AuthorityLayer::YanaControlPlane,
                 reason: format!("tool '{}' has no canonical Yana capability", call.name),
             };
-            super::receipt::record(&decision_id, context, &call.name, &decision, None);
-            return decision;
+            return recorded(&decision_id, context, &call.name, decision, None);
         };
         if !(descriptor.availability)(&context.session) {
             let decision_id = uuid::Uuid::new_v4().to_string();
@@ -292,8 +315,7 @@ impl YanaAuthorityChain {
                     descriptor.name
                 ),
             };
-            super::receipt::record(&decision_id, context, descriptor.name, &decision, None);
-            return decision;
+            return recorded(&decision_id, context, descriptor.name, decision, None);
         }
 
         let command_text = command_text_for_lease(call);
@@ -421,8 +443,7 @@ impl YanaAuthorityChain {
                 authority: AuthorityLayer::YanaControlPlane,
                 reason,
             };
-            super::receipt::record(&decision_id, context, descriptor.name, &decision, None);
-            return decision;
+            return recorded(&decision_id, context, descriptor.name, decision, None);
         }
 
         let decision_id = uuid::Uuid::new_v4().to_string();
@@ -446,7 +467,6 @@ impl YanaAuthorityChain {
         let decision = narrow_by_intent(context, descriptor.name, command_text.as_deref(), decision);
         let decision = apply_control_level(control_level, &facts, &decision_id, decision);
         let decision = narrow_by_intent(context, descriptor.name, command_text.as_deref(), decision);
-        super::receipt::record(&decision_id, context, descriptor.name, &decision, None);
-        decision
+        recorded(&decision_id, context, descriptor.name, decision, None)
     }
 }

@@ -95,8 +95,15 @@ yana-rt evidence run npx vitest run --reporter=verbose
 yana-rt evidence run pytest tests/ -v
 ```
 
-Output sẽ kèm receipt `YANA-EVIDENCE v1 ...` — đây là proof of work thật,
-không phải text bịa. Paste receipt này khi báo cáo "tests passed".
+Output sẽ kèm receipt `YANA-EVIDENCE v2 ed25519 ...`, ký bằng Ed25519 với key
+của người dùng (không nằm trong repo, xem `docs/RECEIPT-SIGNING.md`). Paste
+receipt này khi báo cáo "tests passed". Người nhận kiểm tra bằng public key:
+`yana-rt evidence verify --public-key <file>` (exit 0 = xác thực, 2 = giả/sửa,
+3 = receipt v1 HMAC cũ, không được coi là đã xác minh). Public key lấy bằng
+`yana-rt evidence public-key`.
+
+Giới hạn: process chạy cùng user đọc được key thì ký giả được. Receipt chống
+sửa file và copy log, không chống một agent có quyền của bạn.
 
 ---
 

@@ -31,7 +31,7 @@ what's duplicated."
 
 | Layer | Already built | Gap |
 |---|---|---|
-| **Evidence** | `src/evidence/` — HMAC-signed receipts, `yana-rt evidence run <cmd>`, tamper-evident (`evidence verify`) | Not yet wired into every capability's output — see "Evidence" section below |
+| **Evidence** | `src/evidence/` — Ed25519-signed receipts, `yana-rt evidence run <cmd>`, tamper-evident (`evidence verify --public-key <file>`; see `docs/RECEIPT-SIGNING.md`) | Not yet wired into every capability's output — see "Evidence" section below |
 | **Approval** | `src/chat/tui/approval.rs` — y/N gate, guard-denial has no override path | Only covers `run_command` today; needs to cover Hands/Legs generally |
 | **Event bus** | `src/bus.rs` — typed `BusEvent`, JSONL, `emit/read/reply/inbox` | Not yet used for Eyes' observation events |
 | **Memory** | `src/memory.rs`'s `L3Fact` (key/value/tags/confidence/scope/promoted), `core/memory/L2_session/` | Layer boundaries (L0-L4 below) not yet formalized against these real structs |
@@ -93,9 +93,11 @@ Anh's explicit standing requirement: every capability that reads the
 project must return real source metadata (path, size, hash or
 timestamp) — the model may only claim "I have read X" when the claim
 traces to a real capability call, never to a prompt or an inference.
-This is the direct application of `src/evidence/`'s existing HMAC
-receipt design (`YANA-EVIDENCE v1 <exit> <sha256(output)> <hmac>`,
-signed with a key the model never sees) to every Eyes observation, not
+This is the direct application of `src/evidence/`'s existing signed
+receipt design (`YANA-EVIDENCE v2 ed25519 <key_id> <exit> <output_sha256> ...
+<sig>`, formerly an HMAC v1 line; the signing key is a file the model is
+not shown, but a process running as the same user can read it, see
+`docs/RECEIPT-SIGNING.md`) to every Eyes observation, not
 just shell commands. Foundation for future audit: "what did the AI
 actually see before deciding this" becomes answerable from signed
 receipts, not from trusting the model's own narration — directly

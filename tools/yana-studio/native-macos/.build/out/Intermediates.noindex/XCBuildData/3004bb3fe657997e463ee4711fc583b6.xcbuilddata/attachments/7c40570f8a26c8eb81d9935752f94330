@@ -1,4 +1,0 @@
-module YanaStudioNative {
-header "YanaStudioNative-Swift.h"
-export *
-}

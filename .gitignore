@@ -143,3 +143,6 @@ turbo-fieldfare/
 untitled.yana-canvas.json
 .planning/**/*.png
 .yana-ai/project-memory.md
+
+# Swift build output (paths exceed the Windows limit when checked out)
+tools/yana-studio/native-macos/.build/

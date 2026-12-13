@@ -361,7 +361,7 @@ jobs:
     name: Yana AI Self-Audit (dogfooding — scanner/*.yml on this repo)
     # .github/workflows/yana-audit.yml is a copy-paste EXAMPLE for other
     # repos (its own header says so, and it explicitly skips itself here:
-    # `if: github.repository != 'yanacuti1121/yana-ai'`) — this job is the
+    # `if: github.repository != 'Horonomos-laps/Yana-AI'`) — this job is the
     # real thing: the tool that audits other people's agent setups,
     # actually run against its own source, built fresh from this commit
     # rather than a possibly-stale `cargo install`'d release.

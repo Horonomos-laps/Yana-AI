@@ -6908,7 +6908,7 @@
     },
     "openclaw--openclaw": {
       "addedAt": "2026-06-06T06:38:23Z",
-      "computedHash": "a9bc4c8a1c66693e24d71cf4b3ee25d01eeb6ebbe595d0aadf8bf358dc67d99f",
+      "computedHash": "43424fd7769c250544a877cafbe08a21ab39a912bf92ac324b56b5fac8e81d1f",
       "localPath": ".claude/skills/openclaw--openclaw"
     },
     "openclaw-persona-forge": {

@@ -52,7 +52,7 @@ jobs:
         run: |
           YANA_REF="main"   # pin to a release tag in production, e.g. "v1.8.0"
           git clone --depth 1 --branch "$YANA_REF" \
-            https://github.com/yanacuti1121/yana-ai.git /tmp/yana-ai
+            https://github.com/Horonomos-laps/Yana-AI.git /tmp/yana-ai
           chmod +x /tmp/yana-ai/bin/yana
 
       - name: Run Yana AI audit

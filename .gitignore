@@ -143,3 +143,7 @@ turbo-fieldfare/
 untitled.yana-canvas.json
 .planning/**/*.png
 .yana-ai/project-memory.md
+
+# Local assistant-memory backup: personal notes and account identifiers, never commit.
+# (Removed from the tree; it still exists in git history -- see the report.)
+.claude/MEMORY_BACKUP.md

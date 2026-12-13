@@ -27,7 +27,7 @@ import urllib.request
 
 PYPI_URL = "https://pypi.org/pypi/yana-ai/json"
 CRATES_URL = "https://crates.io/api/v1/crates/yana-rt"
-USER_AGENT = "yana-ai-check-publish-parity (+https://github.com/yanacuti1121/Yana-AI)"
+USER_AGENT = "yana-ai-check-publish-parity (+https://github.com/Horonomos-laps/Yana-AI)"
 
 
 class PublishParityError(RuntimeError):

@@ -477,7 +477,7 @@ mod tests {
     fn a_receipt_with_extra_tokens_or_trailing_space_is_malformed() {
         let line = receipt("ok\n", 0);
         for bad in [format!("{line} extra"), format!("{line} "), line.replacen(' ', "  ", 1)] {
-            assert!(matches!(verify_receipt(&signer().public_key(), "ok\n", &bad), Verdict::Invalid(_)), "{bad}");
+            assert!(matches!(verify_receipt(&signer().public_key(), "ok\n", &bad), Verdict::Invalid(_)), "a malformed receipt was accepted");
         }
     }
 

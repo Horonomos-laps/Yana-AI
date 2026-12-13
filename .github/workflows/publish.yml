@@ -244,7 +244,7 @@ jobs:
           # the missing header, not a real access problem, caused this
           # step to fail closed on its first real run.
           status=$(curl -sS -o /dev/null -w '%{http_code}' \
-            -H "User-Agent: yana-ai-ci (https://github.com/yanacuti1121/Yana-AI)" \
+            -H "User-Agent: yana-ai-ci (https://github.com/Horonomos-laps/Yana-AI)" \
             "https://crates.io/api/v1/crates/yana-rt/$VERSION")
           if [[ "$status" == "200" ]]; then
             echo "yana-rt@$VERSION already exists on crates.io — skipping publish."

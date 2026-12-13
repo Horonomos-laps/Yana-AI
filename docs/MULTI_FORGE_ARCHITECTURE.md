@@ -132,7 +132,7 @@ governance chỉ có một canonical source."* Concretely:
       ]
     },
     { "name": "yana-web", "primary_url": "https://github.com/Horonomos-laps/yana-web", "mirrors": [] },
-    { "name": "yana-wheelbot", "primary_url": "https://github.com/yanacuti1121/yana-wheelbot", "mirrors": [] }
+    { "name": "yana-wheelbot", "primary_url": "https://github.com/Horonomos-laps/yana-wheelbot", "mirrors": [] }
   ]
 }
 ```

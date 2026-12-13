@@ -5,7 +5,7 @@
     {
       "name": "Yana-AI",
       "primary": "github",
-      "primary_url": "https://github.com/yanacuti1121/Yana-AI",
+      "primary_url": "https://github.com/Horonomos-laps/Yana-AI",
       "mirrors": [
         {
           "provider": "gitlab",
@@ -25,13 +25,13 @@
     {
       "name": "yana-web",
       "primary": "github",
-      "primary_url": "https://github.com/yanacuti1121/yana-web",
+      "primary_url": "https://github.com/Horonomos-laps/yana-web",
       "mirrors": []
     },
     {
       "name": "yana-wheelbot",
       "primary": "github",
-      "primary_url": "https://github.com/yanacuti1121/yana-wheelbot",
+      "primary_url": "https://github.com/Horonomos-laps/yana-wheelbot",
       "mirrors": []
     }
   ]

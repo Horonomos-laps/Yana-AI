@@ -2,11 +2,11 @@
 name = "yana-rt"
 version = "1.5.7"
 edition = "2021"
-description = "Yana AI Runtime — safety CLI for AI agents: scan, graph, vault, hunt, ci, map, fix, doctor"
+description = "Safety guard for AI coding agents such as Claude Code. Models propose, Yana decides."
 license = "Apache-2.0"
-repository = "https://github.com/yanacuti1121/yana-ai"
-homepage = "https://yanacuti1121.github.io/yana-ai"
-documentation = "https://github.com/yanacuti1121/yana-ai#readme"
+repository = "https://github.com/Horonomos-laps/Yana-AI"
+homepage = "https://yana.horonomos.com"
+documentation = "https://github.com/Horonomos-laps/Yana-AI#readme"
 keywords = ["ai-safety", "claude-code", "security", "agent", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"

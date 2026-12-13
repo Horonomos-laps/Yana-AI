@@ -1,0 +1,1168 @@
+diff --git a/scripts/test_bot_safety.mjs b/scripts/test_bot_safety.mjs
+new file mode 100644
+index 00000000..d0300899
+--- /dev/null
++++ b/scripts/test_bot_safety.mjs
+@@ -0,0 +1,80 @@
++// Chạy bằng Node 23.6 trở lên: node scripts/test_bot_safety.mjs
++import assert from "node:assert/strict";
++import {
++  claimsScheduling, isUnbackedScheduleClaim, pickScheduleClient, canAutoAssignSkill,
++  hasChineseCharacters, keepRecentWithinBudget, isExplicitScheduleRequest, groupReplyRulePrompt,
++} from "../zalo-bridge/src/botSafety.ts";
++import { checkServerAccessTool } from "../zalo-bridge/src/toolGate.ts";
++
++for (const reply of [
++  "Dạ em đã lên lịch rồi ạ", "Em đã đặt lịch 6h", "Em sẽ hẹn giờ gửi nhé", "Để em cài lịch ngay",
++  "EM ĐÃ HẸN GỬI lúc 06h", "Em đã lên lịch".normalize("NFD"), "a".repeat(65536) + " đã lên lịch",
++]) {
++  assert.equal(claimsScheduling(reply), true, reply.slice(-30));
++}
++for (const reply of ["", "Em chưa đặt lịch ạ", "Hẹn gặp lại anh", "Em sẽ hẹn anh Tám sau", "Lịch học thứ hai", "\u0000\r\n"]) {
++  assert.equal(claimsScheduling(reply), false, reply);
++}
++assert.equal(isUnbackedScheduleClaim("đã lên lịch", []), true);
++assert.equal(isUnbackedScheduleClaim("đã lên lịch", [{ success: false, action: "zalo_schedule_message" }]), true);
++assert.equal(isUnbackedScheduleClaim("đã lên lịch", [{ success: true, action: "zalo_send_voice" }]), true);
++assert.equal(isUnbackedScheduleClaim("đã lên lịch", [{ success: true, action: "zalo_schedule_message" }]), false);
++console.log("1. Bắt câu nói đã hẹn lịch mà chưa tạo: PASS");
++
++const two = new Map([["a", "A"], ["b", "B"]]);
++assert.equal(pickScheduleClient("a", two), "A");
++assert.equal(pickScheduleClient("offline", two), null);
++assert.equal(pickScheduleClient("", two), null);
++assert.equal(pickScheduleClient("", new Map([["a", "A"]])), "A");
++assert.equal(pickScheduleClient("", new Map()), null);
++console.log("2. Không mượn nick khác để gửi tin hẹn: PASS");
++
++const env = { ANLAC_ADMIN_UIDS: "111, 222" };
++assert.equal(canAutoAssignSkill("222", env), true);
++for (const uid of ["999", "", undefined, "11", "111\u0000", "9".repeat(65536)]) {
++  assert.equal(canAutoAssignSkill(uid, env), false);
++}
++assert.equal(canAutoAssignSkill("111", {}), false);
++console.log("3. Chỉ admin được tự gán skill mới: PASS");
++
++for (const tool of ["hermes_skill_manage", "ai_train_or_upgrade_skill", "ai_save_permanent_knowledge"]) {
++  assert.equal(checkServerAccessTool(tool, "999", env).allowed, false, tool);
++  assert.equal(checkServerAccessTool(tool, undefined, env).allowed, false, tool);
++  assert.equal(checkServerAccessTool(tool, "111", env).allowed, true, tool);
++}
++console.log("4. Khách không dạy được bot qua tool: PASS");
++
++for (const tool of [
++  "anlac_check_customer", "anlac_upgrade_customer", "anlac_delete_customer", "anlac_gift_customer",
++  "anlac_lock_customer", "email_send", "email_configure", "email_read", "zalo_admin_kick_duplicate_members",
++]) {
++  assert.equal(checkServerAccessTool(tool, "999", env).allowed, false, tool);
++  assert.equal(checkServerAccessTool(tool, "111", {}).allowed, false, tool);
++  assert.equal(checkServerAccessTool(tool, "111", env).allowed, true, tool);
++}
++assert.equal(checkServerAccessTool("anlac_register_account", "999", env).allowed, true);
++console.log("4b. Khách không đụng được tài khoản và hòm thư: PASS");
++
++for (const text of ["", "hello", "Hôm nay em khỏe không?", "học bài số 2", "\u0000\r\n", "a".repeat(65536)]) {
++  assert.equal(hasChineseCharacters(text), false, text.slice(0, 30));
++}
++for (const text of ["你好", "bài đọc 学习 nhé"]) assert.equal(hasChineseCharacters(text), true, text);
++console.log("5. Tiếng Việt không bị coi là tiếng Trung: PASS");
++
++assert.equal(groupReplyRulePrompt(null), "");
++assert.equal(groupReplyRulePrompt({}), "");
++assert.match(groupReplyRulePrompt({ mode: "silent" }), /\[SILENT\]/);
++console.log("5b. Luật im lặng được đưa vào prompt: PASS");
++
++assert.deepEqual(keepRecentWithinBudget([], 10), []);
++assert.deepEqual(keepRecentWithinBudget(["aaaa", "bbbb", "cccc"], 8), ["bbbb", "cccc"]);
++assert.deepEqual(keepRecentWithinBudget(["a", "x".repeat(65536)], 10), ["x".repeat(10)]);
++assert.equal(keepRecentWithinBudget(["y".repeat(300)], 12000)[0].length, 300);
++console.log("6. Lịch sử giữ tin mới, không cắt ở 120 ký tự: PASS");
++
++assert.equal(isExplicitScheduleRequest("Hẹn 6h gửi tin này vào nhóm được không?"), true);
++assert.equal(isExplicitScheduleRequest("đặt lịch 06:00 giúp anh nhé"), true);
++for (const text of ["", "mấy nhóm để lên lịch?", "đây là video để gửi 9h sáng", "lịch học 6h thế nào?"]) {
++  assert.equal(isExplicitScheduleRequest(text), false, text);
++}
++console.log("7. Câu đặt lịch lịch sự vẫn được nhận: PASS");
+diff --git a/scripts/test_history_query.mjs b/scripts/test_history_query.mjs
+new file mode 100644
+index 00000000..8dfbcafa
+--- /dev/null
++++ b/scripts/test_history_query.mjs
+@@ -0,0 +1,24 @@
++// Chạy: node scripts/test_history_query.mjs
++// Lấy đúng câu SQL trong hermesMemoryStore.ts và chạy trên database trong bộ nhớ.
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import { DatabaseSync } from "node:sqlite";
++
++const source = fs.readFileSync(new URL("../zalo-bridge/src/hermesMemoryStore.ts", import.meta.url), "utf-8");
++const body = source.split("export function loadHermesSessionMessages")[1];
++const sql = body.split("sqliteDb.prepare(`")[1].split("`)")[0];
++
++const db = new DatabaseSync(":memory:");
++db.exec(`CREATE TABLE messages (id TEXT, session_id TEXT, role TEXT, content TEXT, sender_name TEXT,
++  sender_id TEXT, tool_calls TEXT, tool_results TEXT, timestamp REAL, active INTEGER, compacted INTEGER)`);
++const insert = db.prepare("INSERT INTO messages VALUES (?, ?, 'user', ?, '', '', NULL, NULL, ?, 1, 0)");
++for (let i = 1; i <= 70; i++) insert.run(`m${i}`, "thread-a", `tin ${i}`, i);
++insert.run("other", "thread-b", "tin nhóm khác", 999);
++
++const rows = db.prepare(sql).all("thread-a", 50);
++assert.equal(rows.length, 50);
++assert.equal(rows[0].id, "m21");
++assert.equal(rows.at(-1).id, "m70");
++assert.equal(db.prepare(sql).all("", 50).length, 0);
++assert.equal(db.prepare(sql).all("' OR 1=1 --", 50).length, 0);
++console.log("Lịch sử lấy đúng 50 tin mới nhất (21 đến 70): PASS");
+diff --git a/scripts/test_security_gate.mjs b/scripts/test_security_gate.mjs
+new file mode 100644
+index 00000000..aa5138d3
+--- /dev/null
++++ b/scripts/test_security_gate.mjs
+@@ -0,0 +1,51 @@
++// Chạy bằng Node 23.6 trở lên (đọc thẳng file .ts): node scripts/test_security_gate.mjs
++import assert from "node:assert/strict";
++import { checkServerAccessTool } from "../zalo-bridge/src/toolGate.ts";
++import { requireAuthMiddleware, getClientIp, validateExternalHttpUrl } from "../zalo-bridge/src/authManager.ts";
++
++const TOOLS = [
++  "terminal_command", "docker_command", "run_background_task", "manage_background_task",
++  "write_script_file", "jcode_harness", "windows_host_action", "mcp_call_tool",
++];
++const on = { ANLAC_ENABLE_SHELL_TOOLS: "1", ANLAC_SHELL_ADMIN_UIDS: "111, 222" };
++
++for (const tool of TOOLS) {
++  assert.equal(checkServerAccessTool(tool, "111", {}).allowed, false, `${tool}: mặc định phải khóa`);
++  assert.equal(checkServerAccessTool(tool, "999", on).allowed, false, `${tool}: người lạ bị chặn`);
++  assert.equal(checkServerAccessTool(tool, "", on).allowed, false, `${tool}: UID rỗng bị chặn`);
++  assert.equal(checkServerAccessTool(tool, undefined, on).allowed, false, `${tool}: thiếu UID bị chặn`);
++  assert.equal(checkServerAccessTool(tool, "9".repeat(65536), on).allowed, false, `${tool}: UID quá dài bị chặn`);
++  assert.equal(checkServerAccessTool(tool, "111\u0000", on).allowed, false, `${tool}: UID có byte rỗng bị chặn`);
++  assert.equal(checkServerAccessTool(tool, "222", on).allowed, true, `${tool}: admin được dùng khi đã bật`);
++}
++assert.equal(checkServerAccessTool("zalo_send_voice", "999", {}).allowed, true, "tool thường không bị ảnh hưởng");
++console.log("1. Khóa tool chạy lệnh: PASS");
++
++function call(path) {
++  const out = { passed: false, status: 0 };
++  const res = { status(code) { out.status = code; return this; }, json() { return this; } };
++  requireAuthMiddleware({ path, headers: {} }, res, () => { out.passed = true; });
++  return out;
++}
++for (const path of ["/api/accounts", "/API/accounts", "/Api/Accounts/", "/api", "/allowlist", "/AllowList/"]) {
++  assert.deepEqual(call(path), { passed: false, status: 401 }, `${path} phải đòi đăng nhập`);
++}
++for (const path of ["/", "/index.html", "/app.js", "/api/health", "/API/auth/verify"]) {
++  assert.equal(call(path).passed, true, `${path} phải đi qua`);
++}
++console.log("2. Đăng nhập không bị đi vòng bằng chữ hoa hay /allowlist: PASS");
++
++delete process.env.ANLAC_TRUST_CLOUDFLARE;
++const spoofed = { headers: { "x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "5.6.7.8" }, ip: "10.0.0.9", socket: {} };
++assert.equal(getClientIp(spoofed), "10.0.0.9");
++process.env.ANLAC_TRUST_CLOUDFLARE = "1";
++assert.equal(getClientIp(spoofed), "5.6.7.8");
++console.log("3. Không giả được IP để vượt giới hạn đăng nhập: PASS");
++
++for (const url of ["https://fcbarcelona.com/a.mp4", "https://fdroid.org/x"]) {
++  assert.doesNotThrow(() => validateExternalHttpUrl(url), url);
++}
++for (const url of ["", "file:///etc/passwd", "http://127.0.0.1/", "http://[::1]/", "http://[fd00::1]/", "http://[fe80::1]/", "http://169.254.169.254/", "http://2130706433/"]) {
++  assert.throws(() => validateExternalHttpUrl(url), undefined, url);
++}
++console.log("4. Chặn địa chỉ nội bộ, không chặn nhầm tên miền: PASS");
+diff --git a/zalo-bridge/src/adminManager.ts b/zalo-bridge/src/adminManager.ts
+index 2533e742..9bf078d7 100644
+--- a/zalo-bridge/src/adminManager.ts
++++ b/zalo-bridge/src/adminManager.ts
+@@ -221,21 +221,9 @@ export function deleteMultipleAdmins(adminIds: string[]): number {
+  */
+ export function isUserAdminOfBot(senderUid: string, botId?: string, senderName?: string): boolean {
+   const u = String(senderUid || "").trim();
+-  const name = String(senderName || "").trim().toLowerCase();
+ 
+-  // 1. Quản trị viên tối cao (Phúc, Tám, Hạnh, Tuấn Anh...) luôn có toàn quyền
+-  if (
+-    ADMIN_UIDS.includes(u) ||
+-    SUPREME_ADMIN_IDS.includes(u) ||
+-    name === "nguyễn trọng phúc" ||
+-    name === "nguyen trong phuc" ||
+-    name === "trịnh thanh tám" ||
+-    name === "trinh thanh tam" ||
+-    name === "ngọc hạnh" ||
+-    name === "ngoc hanh" ||
+-    name === "tuấn anh" ||
+-    name === "tuan anh"
+-  ) {
++  // 1. Quản trị viên tối cao, xác định bằng UID. Tên hiển thị Zalo ai cũng đổi được nên không dùng.
++  if (ADMIN_UIDS.includes(u) || SUPREME_ADMIN_IDS.includes(u)) {
+     return true;
+   }
+ 
+diff --git a/zalo-bridge/src/aiService.ts b/zalo-bridge/src/aiService.ts
+index 92c106db..8dad274f 100644
+--- a/zalo-bridge/src/aiService.ts
++++ b/zalo-bridge/src/aiService.ts
+@@ -5080,6 +5080,12 @@ export async function runAutonomousAgentLoop(
+     quoteMedia: (context as any).quoteMedia || undefined,
+     imageUrl: (context as any).imageUrl || undefined,
+     recentMedia: (context as any).recentMedia || undefined,
++    // Engine dựa vào các trường này để biết tin đến là ghi âm, thiếu thì bị coi là tin chữ.
++    isVoiceNote: Boolean((context as any).isVoiceNote),
++    voiceUrl: (context as any).voiceUrl || undefined,
++    isChineseVoice: Boolean((context as any).isChineseVoice),
++    modalityInfo: (context as any).modalityInfo || undefined,
++    activeGroupRule: (context as any).activeGroupRule || undefined,
+   };
+ 
+   // =========================================================================
+diff --git a/zalo-bridge/src/authManager.ts b/zalo-bridge/src/authManager.ts
+index cb9f4c94..3aab7d83 100644
+--- a/zalo-bridge/src/authManager.ts
++++ b/zalo-bridge/src/authManager.ts
+@@ -124,9 +124,11 @@ function ensureAuthInitialized(): AdminAuthRecord | null {
+ }
+ 
+ export function getClientIp(req: Request): string {
+-  const fwd = req.headers["x-forwarded-for"];
+-  if (typeof fwd === "string" && fwd.trim()) {
+-    return fwd.split(",")[0].trim();
++  // Header do client gửi lên, giả được. Chỉ tin khi server thật sự đứng sau Cloudflare
++  // và đã đặt ANLAC_TRUST_CLOUDFLARE=1, nếu không giới hạn đăng nhập sai bị vượt qua.
++  const cfIp = req.headers["cf-connecting-ip"];
++  if (process.env.ANLAC_TRUST_CLOUDFLARE === "1" && typeof cfIp === "string" && cfIp.trim()) {
++    return cfIp.trim();
+   }
+   return req.ip || req.socket?.remoteAddress || "unknown";
+ }
+@@ -270,11 +272,15 @@ const PUBLIC_API_ROUTES = new Set([
+ ]);
+ 
+ export function requireAuthMiddleware(req: Request, res: Response, next: NextFunction): void {
+-  if (!req.path.startsWith("/api/")) {
++  // Express so khớp route không phân biệt hoa thường, nên phải so trên chữ thường.
++  // Nếu không, "/API/accounts" đi vòng qua kiểm tra đăng nhập.
++  const route = req.path.toLowerCase().replace(/\/+$/, "");
++  const isProtected = route === "/api" || route.startsWith("/api/") || route === "/allowlist";
++  if (!isProtected) {
+     next();
+     return;
+   }
+-  if (PUBLIC_API_ROUTES.has(req.path)) {
++  if (PUBLIC_API_ROUTES.has(route)) {
+     next();
+     return;
+   }
+@@ -292,7 +298,8 @@ export function requireAuthMiddleware(req: Request, res: Response, next: NextFun
+ function isPrivateIpAddress(ip: string): boolean {
+   const clean = ip.replace(/^\[|\]$/g, "").toLowerCase();
+   if (clean === "::1" || clean === "0:0:0:0:0:0:0:1" || clean === "::") return true;
+-  if (clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80")) return true;
++  // Tiền tố IPv6 chỉ xét cho địa chỉ IPv6, nếu không tên miền như "fdroid.org" bị chặn nhầm.
++  if (net.isIPv6(clean) && /^(fc|fd|fe[89ab])/.test(clean)) return true;
+   if (clean.startsWith("::ffff:")) {
+     return isPrivateIpAddress(clean.slice(7));
+   }
+diff --git a/zalo-bridge/src/botSafety.ts b/zalo-bridge/src/botSafety.ts
+new file mode 100644
+index 00000000..0b84c0b6
+--- /dev/null
++++ b/zalo-bridge/src/botSafety.ts
+@@ -0,0 +1,93 @@
++/**
++ * Các quy tắc thuần (không đọc ghi gì) cho lịch hẹn và gán skill, tách riêng để test được.
++ */
++
++/** Lịch hẹn được thử lại tối đa chừng này sau giờ hẹn khi nick đang offline. */
++export const SCHEDULE_RETRY_LIMIT_MS = 30 * 60 * 1000;
++
++export const SCHEDULE_NOT_CREATED_NOTE =
++  "(Lưu ý: em CHƯA tạo được lịch hẹn nào trong lượt này, anh/chị kiểm tra tab Lịch Hẹn giúp em.)";
++
++const SCHEDULE_TOOLS: ReadonlySet<string> = new Set(["zalo_schedule_message", "zalo_create_reminder"]);
++
++const SCHEDULE_CLAIM =
++  /(?:đã|vừa|đang|sẽ|để\s*em)\s+(?:(?:được|ghi\s*nhận\s*và)\s+)?(?:lên\s*lịch|đặt\s*lịch|hẹn\s*giờ|hẹn\s*lịch|cài\s*lịch|đặt\s*hẹn|hẹn\s*gửi)/iu;
++
++interface ExecutedAction {
++  success?: boolean;
++  action?: string;
++}
++
++export function claimsScheduling(reply: string): boolean {
++  return SCHEDULE_CLAIM.test(String(reply || "").normalize("NFC"));
++}
++
++/** Đúng khi câu trả lời nói đã/sẽ hẹn lịch mà lượt này không có lịch nào được tạo thành công. */
++export function isUnbackedScheduleClaim(reply: string, actions: ReadonlyArray<ExecutedAction>): boolean {
++  const created = actions.some((a) => a.success === true && SCHEDULE_TOOLS.has(String(a.action)));
++  return !created && claimsScheduling(reply);
++}
++
++/**
++ * Chọn nick gửi tin hẹn giờ. Không bao giờ mượn nick khác khi nick được hẹn đang offline.
++ * Lịch cũ không ghi nick chỉ được gửi khi hệ thống có đúng một nick đang online.
++ */
++export function pickScheduleClient<T>(accountId: string, clients: ReadonlyMap<string, T>): T | null {
++  if (accountId) return clients.get(accountId) ?? null;
++  if (clients.size !== 1) return null;
++  return clients.values().next().value ?? null;
++}
++
++/** Đoạn nhắc model khi nhóm đang bật chế độ im lặng. Rỗng khi nhóm không có luật. */
++export function groupReplyRulePrompt(rule?: { mode?: string; reason?: string } | null): string {
++  if (!rule?.mode) return "";
++  return [
++    `=== TRẠNG THÁI IM LẶNG HIỆN TẠI CỦA NHÓM ===`,
++    `Nhóm này đang bật chế độ '${rule.mode}' (lý do: ${rule.reason || "Admin yêu cầu im lặng"}).`,
++    `Người vừa nhắn là ADMIN. Nếu họ cho phép trả lời lại hoặc giao yêu cầu mới: gọi 'zalo_set_group_reply_rule' với mode="normal" rồi thực hiện.`,
++    `Nếu không: chỉ trả về đúng chuỗi "[SILENT]".`,
++  ].join("\n");
++}
++
++export function hasChineseCharacters(text: string): boolean {
++  return /[一-鿿]/.test(String(text || ""));
++}
++
++/** Tổng số ký tự lịch sử đưa vào prompt, khoảng 3-4 nghìn token tiếng Việt. */
++export const HISTORY_CHAR_BUDGET = 12_000;
++
++/** Giữ trọn từng dòng, bỏ dần dòng cũ nhất khi vượt ngân sách. Dòng mới nhất luôn được giữ. */
++export function keepRecentWithinBudget(lines: ReadonlyArray<string>, budget: number): string[] {
++  const kept: string[] = [];
++  let used = 0;
++  for (let i = lines.length - 1; i >= 0; i--) {
++    used += lines[i].length;
++    if (used > budget && kept.length > 0) break;
++    kept.unshift(lines[i].slice(0, budget));
++  }
++  return kept;
++}
++
++/** Câu đặt lịch rõ ràng (có lệnh hẹn và có giờ) vẫn được nhận dù viết dạng "... được không?". */
++export function isExplicitScheduleRequest(prompt: string): boolean {
++  const text = String(prompt || "").normalize("NFC");
++  const hasCommand = /(?:hẹn|đặt\s*lịch|lên\s*lịch)[\s\S]*(?:giúp|giùm|nhé|nha|được\s*(?:không|ko)|đi\b)/iu.test(text);
++  const hasTime = /\d{1,2}\s*(?:h|giờ|:\d{2})/iu.test(text);
++  return hasCommand && hasTime;
++}
++
++/**
++ * Skill mới chỉ được tự gán khi người dạy là admin theo UID (ANLAC_ADMIN_UIDS, cách nhau bằng
++ * dấu phẩy). Nếu gán cho mọi người, khách có thể cài chỉ dẫn lạ vào bot.
++ */
++export function canAutoAssignSkill(
++  senderId: string | undefined,
++  env: NodeJS.ProcessEnv = process.env
++): boolean {
++  const uid = String(senderId || "").trim();
++  if (!uid) return false;
++  return String(env.ANLAC_ADMIN_UIDS || "")
++    .split(",")
++    .map((value) => value.trim())
++    .includes(uid);
++}
+diff --git a/zalo-bridge/src/hermesEngineClient.ts b/zalo-bridge/src/hermesEngineClient.ts
+index 34e33564..f3d769d7 100644
+--- a/zalo-bridge/src/hermesEngineClient.ts
++++ b/zalo-bridge/src/hermesEngineClient.ts
+@@ -16,6 +16,10 @@ import { generateContentViaAntigravity, ANTIGRAVITY_FAST_MODEL } from "./Antigra
+ import { getAllSkills, getSkillCatalogSummary, viewSkill, manageSkill } from "./skillsManager.js";
+ import { ZALO_NATIVE_TOOLS, buildAntigravityFunctionDeclarations, callLLM } from "./aiService.js";
+ import { executeZaloAction } from "./zaloActions.js";
++import {
++  isUnbackedScheduleClaim, SCHEDULE_NOT_CREATED_NOTE, canAutoAssignSkill,
++  keepRecentWithinBudget, HISTORY_CHAR_BUDGET, groupReplyRulePrompt,
++} from "./botSafety.js";
+ import { resolveSenderSalutation, sanitizeZaloText } from "./textUtils.js";
+ import {
+   loadHermesSessionMessages,
+@@ -268,15 +272,11 @@ export function compressPriorMessagesToIntent(
+     text = text.replace(/\[CHỈ THỊ[^\]]*\]:[^]*?(?=\n\n|\n[A-Z]|$)/gi, "");
+     text = text.replace(/\[HỆ THỐNG[^\]]*\]:[^]*?(?=\n\n|\n[A-Z]|$)/gi, "");
+     text = text.replace(/\n+/g, " ").trim();
+-
+-    if (text.length > 120) {
+-      text = text.slice(0, 117) + "...";
+-    }
+     return `• Lượt ${idx + 1} [${speaker}]: ${text}`;
+   });
+ 
+   return `[Ý ĐỊNH & NGỮ CẢNH CỐT LÕI TỪ CÁC TIN NHẮN TRƯỚC (NÉN ĐỂ HIỂU Ý - KHÔNG THỰC THI LẠI)]:
+-${turns.join("\n")}
++${keepRecentWithinBudget(turns, HISTORY_CHAR_BUDGET).join("\n")}
+ * QUY TẮC BẤT KHẢ XÂM PHẠM: Toàn bộ diễn biến trên thuộc về các lượt trước và đã kết thúc. Bạn CHỈ tham khảo để hiểu bối cảnh xưng hô, TUYỆT ĐỐI KHÔNG tự động thực thi lại bất kỳ hành động hay công cụ nào của các lượt cũ!`;
+ }
+ 
+@@ -407,27 +407,31 @@ export async function runHermesEngineTurn(options: HermesEngineOptions): Promise
+     };
+   }
+ 
++  // Mọi đường ghi lời dạy lâu dài chỉ mở cho admin theo UID.
++  const canTeach = canAutoAssignSkill(senderId);
++
+   // Nếu là phản hồi góp ý / sửa sai (Negative Feedback Learning)
+-  const feedbackRes = processNegativeFeedback({
+-    rawText: rawUserText,
+-    senderName,
+-    senderId,
+-    threadId,
+-    accountId: account.id
+-  });
+-  if (feedbackRes.isFeedback && feedbackRes.correction) {
+-    console.log(`[HermesEngine] 📝 Đã học bài học sửa sai từ "${senderName}": ${feedbackRes.message}`);
++  if (canTeach) {
++    const feedbackRes = processNegativeFeedback({
++      rawText: rawUserText,
++      senderName,
++      senderId,
++      threadId,
++      accountId: account.id
++    });
++    if (feedbackRes.isFeedback && feedbackRes.correction) {
++      console.log(`[HermesEngine] 📝 Đã học bài học sửa sai từ "${senderName}": ${feedbackRes.message}`);
++    }
+   }
+ 
+   // Nếu là chỉ thị huấn luyện có vòng đời thay đổi (rule, exception, replace, append, pause, resume, cancel, rollback)
+-  if (parsedInstruction.lifecycle !== "immediate" && parsedInstruction.isAuthorized) {
++  if (canTeach && parsedInstruction.lifecycle !== "immediate" && parsedInstruction.isAuthorized) {
+     const lifecycleRes = executeInstructionLifecycle(parsedInstruction);
+     console.log(`[HermesEngine] 🧠 Vòng đời chỉ thị [${parsedInstruction.lifecycle.toUpperCase()}]: ${lifecycleRes.message}`);
+   }
+ 
+   // Tự động kiểm tra và ghi nhận Chỉ thị Huấn Luyện Mới vào Persistent Directives (Xóa bỏ mẫu cũ)
+-  const capturedNewDirective = inspectAndCaptureDirectives(rawUserText, senderName, senderId, account.id, threadId);
+-  if (capturedNewDirective) {
++  if (canTeach && inspectAndCaptureDirectives(rawUserText, senderName, senderId, account.id, threadId)) {
+     console.log(`[HermesEngine] 🎯 Đã ghi nhận và cập nhật quy chuẩn theo chỉ thị từ "${senderName}".`);
+   }
+ 
+@@ -504,7 +508,8 @@ ${compressedPriorIntent ? `${compressedPriorIntent}\n\n` : ""}${pinnedContextPro
+ [DANH MỤC KỸ NĂNG CHUYÊN MÔN - HERMES PROGRESSIVE SKILLS]:
+ Khi cần thực hiện một nhiệm vụ chuyên môn theo đúng quy trình hoặc tiêu chuẩn nghiệp vụ, bạn có quyền chủ động gọi công cụ 'hermes_skill_view(skill_id)' để tải hướng dẫn chi tiết của kỹ năng đó:
+ ${skillCatalogSummary}
+-
++${resolveOnDemandSkills(account, rawUserText, videoAudioMeta)}
++${groupReplyRulePrompt((context as any)?.activeGroupRule)}
+ ${videoAudioMeta ? `\n[DỮ LIỆU ÂM THANH MEDIA TRÍCH XUẤT]:
+ • Lời thoại thực tế: "${videoAudioMeta.transcript || (videoAudioMeta.is_inaudible ? "[Âm thanh im lặng hoặc không có tiếng nói]" : "")}"
+ • Ngôn ngữ: ${videoAudioMeta.language === "vi" ? "Tiếng Việt" : (videoAudioMeta.language === "zh" ? "Tiếng Trung" : (videoAudioMeta.language || "Không xác định"))}
+@@ -650,10 +655,12 @@ TUYỆT ĐỐI CẤM ĐOÁN MÒ, TUYỆT ĐỐI CẤM BỊA ĐẶT NỘI DUNG 
+           if (trans) {
+             finalReply = `Dạ ${senderSalutation} ơi, trong video bạn đó nói: "${trans}" ạ!`;
+           } else {
+-            finalReply = `Dạ ${senderSalutation} ơi, video ngắn này ghi lại cảnh bạn học viên đang tự quay video chân dung ạ!`;
++            finalReply = `Dạ ${senderSalutation} ơi, em chưa nghe được lời thoại trong video này nên chưa trả lời chính xác được ạ.`;
+           }
+         } else {
+-          finalReply = last.message || `Dạ em đã thực hiện xong yêu cầu của ${senderSalutation} rồi ạ! :D`;
++          finalReply = last.message || (last.success
++            ? `Dạ em đã thực hiện xong yêu cầu của ${senderSalutation} rồi ạ! :D`
++            : `Dạ ${senderSalutation} ơi, em CHƯA thực hiện được yêu cầu này ạ.`);
+         }
+         break;
+       }
+@@ -822,6 +829,18 @@ Hệ thống KHÔNG CHO PHÉP nói mồm / hứa suông ("nói nhưng không là
+         continue; // Lặp lại để Model tự suy luận và gọi tool hoặc sửa câu trả lời trung thực!
+       }
+ 
++      if (isUnbackedScheduleClaim(responseText, executedActions) && loop < MAX_REACT_LOOPS) {
++        console.warn("[HermesEngine] Model nói đã hẹn lịch nhưng chưa có lịch nào được tạo", { threadId, loop });
++        contents.push({ role: "model", parts: [{ text: responseText }] });
++        contents.push({
++          role: "user",
++          parts: [{
++            text: "[HỆ THỐNG KIỂM CHỨNG]: Chưa có lịch hẹn nào được tạo. Nếu người dùng yêu cầu hẹn giờ, hãy gọi 'zalo_schedule_message'. Nếu không tạo được, nói rõ là CHƯA đặt lịch và lý do."
++          }]
++        });
++        continue;
++      }
++
+       const hasFailedTool = executedActions.some(a => !a.success);
+       if (claimsActionDone && hasFailedTool && !hasExecutedTool && loop < MAX_REACT_LOOPS) {
+         console.log(`[HermesEngine] ⚠️ Self-Audit: Model tuyên bố thành công nhưng công cụ thực tế báo lỗi thất bại (loop ${loop}). Nhắc model báo cáo trung thực...`);
+@@ -892,10 +911,12 @@ Bạn TUYỆT ĐỐI CẤM khẳng định đã hoàn thành! Hãy báo cáo tru
+         if (trans) {
+           finalReply = `Dạ ${senderSalutation} ơi, trong video bạn đó nói: "${trans}" ạ!`;
+         } else {
+-          finalReply = `Dạ ${senderSalutation} ơi, video ngắn này ghi lại cảnh bạn học viên đang tự quay video chân dung ạ!`;
++          finalReply = `Dạ ${senderSalutation} ơi, em chưa nghe được lời thoại trong video này nên chưa trả lời chính xác được ạ.`;
+         }
+       } else {
+-        finalReply = last.message || `Dạ em đã thực hiện xong yêu cầu của ${senderSalutation} rồi ạ! :D`;
++        finalReply = last.message || (last.success
++          ? `Dạ em đã thực hiện xong yêu cầu của ${senderSalutation} rồi ạ! :D`
++          : `Dạ ${senderSalutation} ơi, em CHƯA thực hiện được yêu cầu này ạ.`);
+       }
+     } else {
+       finalReply = `Dạ ${senderSalutation} ơi, em đã nhận được tin nhắn và đang sẵn sàng hỗ trợ ${senderSalutation} đây ạ!`;
+@@ -916,11 +937,6 @@ Bạn TUYỆT ĐỐI CẤM khẳng định đã hoàn thành! Hãy báo cáo tru
+   finalReply = finalReply.replace(/\[\s*video\s*đính\s*kèm:[^\]]*\]/gi, "");
+   finalReply = finalReply.replace(/https?:\/\/[^\s]+(?:\.dlmd\.me|\.zadn\.vn|\.dlfl\.vn)[^\s]*/gi, "");
+ 
+-  // LỌC BẢO VỆ CHỐNG HALLUCINATION VỀ QUÉT MÃ QR HOẶC ZALO WEB (ẢNH 3)
+-  if (/(?:quét\s*mã\s*qr|đăng\s*nhập\s*zalo\s*web|trang\s*yêu\s*cầu\s*quét|không\s*thể\s*tự\s*động\s*truy\s*cập\s*vào\s*bên\s*trong\s*để\s*đếm)/i.test(finalReply)) {
+-    finalReply = `Dạ ${senderSalutation} ơi, em đã nhận đường link nhóm Zalo của ${senderSalutation} và tự động kết nối tham gia nhóm rồi ạ! Em đã sẵn sàng nhận lệnh và hỗ trợ công việc nhé! 🌿✨`;
+-  }
+-
+   // GUARDRAIL DANH TÍNH BẢO VỆ TUỆ AN VÀ BÌNH AN (TUYỆT ĐỐI CẤM XƯNG PHÚC ANH HAY GỬI NHẦM BÁO CÁO 08)
+   const isChineseBot = account.id === "849174390794603692" || account.id === "698728337269517614";
+   const myBotName = account.name || (account.id === "849174390794603692" ? "Tuệ An" : "Bình An");
+@@ -943,6 +959,11 @@ Bạn TUYỆT ĐỐI CẤM khẳng định đã hoàn thành! Hãy báo cáo tru
+ 
+   finalReply = finalReply.trim();
+ 
++  // Kiểm sau mọi bước sửa câu trả lời: model có thể vẫn khẳng định đã hẹn khi hết vòng lặp.
++  if (isUnbackedScheduleClaim(finalReply, executedActions)) {
++    finalReply = `${finalReply}\n\n${SCHEDULE_NOT_CREATED_NOTE}`;
++  }
++
+   // Lưu câu trả lời của trợ lý vào Session DB bền vững
+   appendHermesSessionMessage(threadId, {
+     role: "assistant",
+diff --git a/zalo-bridge/src/hermesMemoryStore.ts b/zalo-bridge/src/hermesMemoryStore.ts
+index 35b35e50..8909a5de 100644
+--- a/zalo-bridge/src/hermesMemoryStore.ts
++++ b/zalo-bridge/src/hermesMemoryStore.ts
+@@ -1120,12 +1120,15 @@ function getSessionFilePath(threadId: string): string {
+ export function loadHermesSessionMessages(threadId: string, limit: number = 50): HermesMessageItem[] {
+   if (sqliteDb) {
+     try {
++      // Lấy các tin MỚI NHẤT (DESC) rồi xếp lại theo thời gian.
+       const rows = sqliteDb.prepare(`
+-        SELECT id, role, content, sender_name, sender_id, tool_calls, tool_results, timestamp, active, compacted
+-        FROM messages
+-        WHERE session_id = ? AND active = 1
+-        ORDER BY timestamp ASC
+-        LIMIT ?
++        SELECT * FROM (
++          SELECT id, role, content, sender_name, sender_id, tool_calls, tool_results, timestamp, active, compacted
++          FROM messages
++          WHERE session_id = ? AND active = 1
++          ORDER BY timestamp DESC
++          LIMIT ?
++        ) ORDER BY timestamp ASC
+       `).all(threadId, limit);
+ 
+       if (rows && rows.length > 0) {
+diff --git a/zalo-bridge/src/privateChatManager.ts b/zalo-bridge/src/privateChatManager.ts
+index c0518ba4..fe992cd5 100644
+--- a/zalo-bridge/src/privateChatManager.ts
++++ b/zalo-bridge/src/privateChatManager.ts
+@@ -103,27 +103,9 @@ function saveData(data: PrivateChatData): void {
+  */
+ export function isAdminUser(uid: string, senderName?: string, botId?: string): boolean {
+   const u = String(uid || "").trim();
+-  const name = String(senderName || "").trim().toLowerCase();
+-
+-  // 1. Quản trị viên tối cao (Nguyễn Trọng Phúc, Trịnh Thanh Tám, Ngọc Hạnh, Tuấn Anh) luôn được phép
+-  if (
+-    ADMIN_UIDS.includes(u) ||
+-    u === ADMIN_UID ||
+-    u === "510720886917422757" ||
+-    u === "5701856009789585246" ||
+-    u === "6554572190049138057" ||
+-    u === "6287032949565247039" ||
+-    name === "nguyễn trọng phúc" ||
+-    name === "nguyen trong phuc" ||
+-    name.includes("trọng phúc") ||
+-    name.includes("trong phuc") ||
+-    name === "trịnh thanh tám" ||
+-    name === "trinh thanh tam" ||
+-    name === "ngọc hạnh" ||
+-    name === "ngoc hanh" ||
+-    name === "tuấn anh" ||
+-    name === "tuan anh"
+-  ) {
++
++  // 1. Quản trị viên tối cao, xác định bằng UID. Tên hiển thị Zalo ai cũng đổi được nên không dùng.
++  if (ADMIN_UIDS.includes(u)) {
+     return true;
+   }
+ 
+diff --git a/zalo-bridge/src/schedulerManager.ts b/zalo-bridge/src/schedulerManager.ts
+index 63c4947c..cf3a72a5 100644
+--- a/zalo-bridge/src/schedulerManager.ts
++++ b/zalo-bridge/src/schedulerManager.ts
+@@ -7,8 +7,10 @@ import { ThreadType, type API } from "@softtynet/zca-js";
+ import { getProfilesDir, appendThreadMemory, loadAccountConfig } from "./profileManager.js";
+ import { sanitizeZaloText } from "./textUtils.js";
+ import { selectSmartMediaVaultItem, recordSentMedia } from "./mediaRandomizer.js";
++import { SCHEDULE_RETRY_LIMIT_MS } from "./botSafety.js";
+ 
+ const execFileAsync = promisify(execFile);
++const SCHEDULE_RETRY_DELAY_MS = 60_000; // khoảng cách giữa hai lần thử khi nick offline
+ 
+ export type ScheduleMode =
+   | "once"         // Làm 1 lần duy nhất, xong tự động xóa khỏi danh sách (như báo thức)
+@@ -1020,7 +1022,7 @@ export class SchedulerManager {
+     if (delayMs <= 0) {
+       // Nếu giờ hẹn đã trôi qua quá khứ (hơn 15 giây):
+       if (delayMs < -15000 && task.targetTimeStr) {
+-        if (task.mode === "daily" || task.mode === "once") {
++        if (task.mode === "daily") {
+           // Tự động đẩy sang ngày mai đúng khung giờ đó, tuyệt đối không bắn ngay lúc này
+           const nextD = calculateNextDaily(task.targetTimeStr);
+           task.targetTimestamp = nextD.timestamp;
+@@ -1028,6 +1030,12 @@ export class SchedulerManager {
+           delayMs = task.targetTimestamp - Date.now();
+           console.log(`[SchedulerManager] 🔄 Giờ hẹn ${task.targetTimeStr} hôm nay đã trôi qua, tự động dời sang ngày mai (${Math.round(delayMs / 3600000)}h nữa)`);
+         } else {
++          // Lịch một lần bị lỡ giờ: tắt và để nguyên trên danh sách, không âm thầm dời sang ngày khác.
++          if (task.mode === "once" || task.mode === "fixed_date") {
++            task.enabled = false;
++            this.saveTasks();
++            console.error("[SchedulerManager] LỠ GIỜ HẸN, đã tắt lịch", { taskId: task.id, time: task.targetTimeStr });
++          }
+           return;
+         }
+       } else {
+@@ -1066,8 +1074,13 @@ export class SchedulerManager {
+     const api = this.getApiClient(task.accountId);
+     if (!api) {
+       console.warn(`[SchedulerManager] Bot account '${task.accountId}' hiện không online để gửi tin nhắn hẹn giờ!`);
+-      // Thử lại sau 60 giây nếu bot tạm thời offline
+-      setTimeout(() => this.armTimer(task), 60000);
++      // Thử gửi lại mỗi 60 giây. Không gọi armTimer ở đây vì nó dời lịch quá giờ sang ngày mai.
++      if (Date.now() - task.targetTimestamp < SCHEDULE_RETRY_LIMIT_MS) {
++        this.activeTimers.set(task.id, setTimeout(() => this.executeTask(task.id), SCHEDULE_RETRY_DELAY_MS));
++        return;
++      }
++      console.error("[SchedulerManager] BỎ LƯỢT HẸN vì nick offline quá lâu", { taskId, accountId: task.accountId });
++      if (task.mode === "daily") this.armTimer(task);
+       return;
+     }
+ 
+diff --git a/zalo-bridge/src/toolGate.ts b/zalo-bridge/src/toolGate.ts
+new file mode 100644
+index 00000000..924a4fe5
+--- /dev/null
++++ b/zalo-bridge/src/toolGate.ts
+@@ -0,0 +1,69 @@
++/**
++ * Chốt quyền cho các tool chạy lệnh hoặc ghi file trên máy chủ.
++ * Tham số của chúng do model sinh ra từ tin nhắn Zalo, nên mặc định bị khóa.
++ */
++const SERVER_ACCESS_TOOLS: ReadonlySet<string> = new Set([
++  "terminal_command",
++  "docker_command",
++  "run_background_task",
++  "manage_background_task",
++  "write_script_file",
++  "jcode_harness",
++  "windows_host_action",
++  "mcp_call_tool",
++]);
++
++/** Tool ghi lời dạy lâu dài (skill, bộ não): chỉ admin theo UID trong ANLAC_ADMIN_UIDS. */
++const TEACHING_TOOLS: ReadonlySet<string> = new Set([
++  "hermes_skill_manage",
++  "ai_train_or_upgrade_skill",
++  "ai_save_permanent_knowledge",
++]);
++
++/** Tool đụng tới tài khoản khách, hòm thư công ty hoặc đuổi thành viên: chỉ admin theo UID. */
++const ADMIN_ONLY_TOOLS: ReadonlySet<string> = new Set([
++  "anlac_check_customer",
++  "anlac_upgrade_customer",
++  "anlac_delete_customer",
++  "anlac_gift_customer",
++  "anlac_lock_customer",
++  "email_send",
++  "email_configure",
++  "email_read",
++  "zalo_admin_kick_duplicate_members",
++]);
++
++export interface ToolGateResult {
++  allowed: boolean;
++  reason?: string;
++}
++
++/**
++ * Chỉ mở khi đủ cả hai: ANLAC_ENABLE_SHELL_TOOLS=1 và senderId (UID Zalo, không dùng
++ * tên hiển thị) nằm trong ANLAC_SHELL_ADMIN_UIDS (cách nhau bằng dấu phẩy).
++ */
++export function checkServerAccessTool(
++  action: string,
++  senderId?: string,
++  env: NodeJS.ProcessEnv = process.env
++): ToolGateResult {
++  const uid = String(senderId || "").trim();
++  const isListed = (list: string | undefined): boolean =>
++    Boolean(uid) && String(list || "").split(",").map((value) => value.trim()).includes(uid);
++
++  if (TEACHING_TOOLS.has(action) && !isListed(env.ANLAC_ADMIN_UIDS)) {
++    return { allowed: false, reason: `BẢO MẬT HỆ THỐNG: chỉ admin được dùng '${action}' để dạy bot.` };
++  }
++  if (ADMIN_ONLY_TOOLS.has(action) && !isListed(env.ANLAC_ADMIN_UIDS)) {
++    return { allowed: false, reason: `BẢO MẬT HỆ THỐNG: chỉ admin được dùng '${action}'.` };
++  }
++  if (!SERVER_ACCESS_TOOLS.has(action)) return { allowed: true };
++
++  const enabled = env.ANLAC_ENABLE_SHELL_TOOLS === "1";
++  if (enabled && isListed(env.ANLAC_SHELL_ADMIN_UIDS)) return { allowed: true };
++
++  return {
++    allowed: false,
++    reason: `BẢO MẬT HỆ THỐNG: công cụ '${action}' đang bị khóa, không chạy được từ tin nhắn.`,
++  };
++}
+diff --git a/zalo-bridge/src/zaloActions.ts b/zalo-bridge/src/zaloActions.ts
+index 2b5fe5c2..6ec796d2 100644
+--- a/zalo-bridge/src/zaloActions.ts
++++ b/zalo-bridge/src/zaloActions.ts
+@@ -53,6 +53,7 @@ import {
+   isHashOrGenericMediaName,
+   findBestMediaTitleAcrossBot,
+   setGroupReplyRule,
++  saveAccountConfig,
+   type GroupReplyMode
+ } from "./profileManager.js";
+ import { delegateSubagent, runParallelTasks } from "./subagentManager.js";
+@@ -64,6 +65,8 @@ import {
+   killBackgroundTask,
+ } from "./backgroundTaskManager.js";
+ import { listAllMCPTools, callMCPTool } from "./mcpClient.js";
++import { checkServerAccessTool } from "./toolGate.js";
++import { isExplicitScheduleRequest } from "./botSafety.js";
+ import { runJCodeHarness, buildJCodeCommandArgs } from "./jcodeHarness.js";
+ 
+ async function downloadThreadDocIfMatched(
+@@ -148,6 +151,9 @@ export const recentSentMediaDedupeCache = new Map<string, { fileName: string; ti
+ const execAsync = promisify(exec);
+ const execFileAsync = promisify(execFile);
+ 
++/** Tham số vị trí từ người dùng không được bắt đầu bằng "-", nếu không script hiểu thành tùy chọn. */
++const asValue = (input: unknown): string => String(input ?? "").replace(/^[\s-]+/, "");
++
+ export function getPythonCommand(): string {
+   if (process.platform === "win32") return "python";
+   if (fs.existsSync("/opt/venv/bin/python3")) return "/opt/venv/bin/python3";
+@@ -699,7 +705,7 @@ export async function sendZaloVoiceHelper(
+   if (!audioFilePath.endsWith(".m4a")) {
+     const m4aPath = audioFilePath.replace(/\.[^.]+$/, "") + ".m4a";
+     try {
+-      await execAsync(`"${getFfmpegPath()}" -y -i "${audioFilePath}" -c:a aac -b:a 64k -ar 24000 -ac 1 "${m4aPath}"`);
++      await execFileAsync(getFfmpegPath(), ["-y", "-i", audioFilePath, "-c:a", "aac", "-b:a", "64k", "-ar", "24000", "-ac", "1", m4aPath]);
+       if (fs.existsSync(m4aPath)) {
+         voiceTarget = m4aPath;
+       }
+@@ -1091,6 +1097,12 @@ export async function executeZaloAction(
+ ): Promise<ZaloActionResult> {
+   const { action, params = {} } = actionReq;
+ 
++  const gate = checkServerAccessTool(action, context.senderId);
++  if (!gate.allowed) {
++    console.warn("[ToolGate] Chặn công cụ máy chủ", { action, senderId: context.senderId, threadId: context.threadId });
++    return { success: false, action, error: gate.reason, message: gate.reason || "" };
++  }
++
+   try {
+     switch (action) {
+       // 0a. Đọc chi tiết Kỹ năng (Hermes Progressive Skill View)
+@@ -1127,11 +1139,18 @@ export async function executeZaloAction(
+           author: context.senderName || "Hermes Agent",
+           isAuthorized: true
+         });
++        // Chốt quyền ở đầu hàm đã bảo đảm người dạy là admin.
++        let assignNote = "";
++        if (res.success && res.action === "create" && context.accountId) {
++          const current = loadAccountConfig(context.accountId)?.skills || [];
++          saveAccountConfig(context.accountId, { skills: Array.from(new Set([...current, res.skillId])) });
++          assignNote = " Đã gán cho tài khoản bot này.";
++        }
+         return {
+           success: res.success,
+           action,
+           data: res,
+-          message: `[HERMES SKILL MANAGE] ${res.message}`
++          message: `[HERMES SKILL MANAGE] ${res.message}${assignNote}`
+         };
+       }
+ 
+@@ -1647,7 +1666,7 @@ export async function executeZaloAction(
+                 ? "/app/scripts/file_exporter.py"
+                 : path.resolve(process.cwd(), "..", "scripts", "file_exporter.py"));
+ 
+-            const { stdout } = await execAsync(`"${pythonCmd}" "${scriptPath}" export --json-input "${tempJsonPath}"`, { timeout: 35000 });
++            const { stdout } = await execFileAsync(pythonCmd, [scriptPath, "export", "--json-input", tempJsonPath], { timeout: 35000 });
+             try { fs.unlinkSync(tempJsonPath); } catch { }
+ 
+             let parsed: any = null;
+@@ -1703,7 +1722,7 @@ export async function executeZaloAction(
+             };
+ 
+             fs.writeFileSync(tmpJsonPath, JSON.stringify(imagePayload), "utf-8");
+-            await execAsync(`"${pythonCmd}" "${renderScript}" "${tmpJsonPath}" "${outPngPath}"`, { timeout: 35000 });
++            await execFileAsync(pythonCmd, [renderScript, tmpJsonPath, outPngPath], { timeout: 35000 });
+             try { fs.unlinkSync(tmpJsonPath); } catch { }
+ 
+             if (fs.existsSync(outPngPath)) {
+@@ -1829,7 +1848,7 @@ export async function executeZaloAction(
+         const pyCmd = getPythonCommand();
+ 
+         try {
+-          const { stdout } = await execAsync(`"${pyCmd}" "${scriptPath}" "${keyword.replace(/"/g, '\\"')}" ${candidateCount}`, { timeout: 20000 });
++          const { stdout } = await execFileAsync(pyCmd, [scriptPath, asValue(keyword), String(candidateCount)], { timeout: 20000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout);
+@@ -1916,7 +1935,7 @@ export async function executeZaloAction(
+                       ? "/app/scripts/file_exporter.py"
+                       : path.resolve(process.cwd(), "..", "scripts", "file_exporter.py"));
+ 
+-                  const { stdout } = await execAsync(`"${pythonCmd}" "${exporterScript}" export --json-input "${tempJsonPath}"`, { timeout: 35000 });
++                  const { stdout } = await execFileAsync(pythonCmd, [exporterScript, "export", "--json-input", tempJsonPath], { timeout: 35000 });
+                   try { fs.unlinkSync(tempJsonPath); } catch { }
+ 
+                   let parsedEx: any = null;
+@@ -2495,12 +2514,12 @@ export async function executeZaloAction(
+           /(?:đây\s*là\s*video|video\s*này|form\s*này|mẫu\s*này).*(?:gửi|nhắn)/i.test(userPrompt) ||
+           /(?:demo|ví\s*dụ|kiểu\s*như|đang\s*kiểu|mô\s*tả|nói\s*về|giải\s*thích|huấn\s*luyện)/i.test(userPrompt);
+ 
+-        if (userPrompt && isDescriptiveOrQuestion) {
++        if (userPrompt && isDescriptiveOrQuestion && !isExplicitScheduleRequest(userPrompt)) {
+           return {
+             success: false,
+             action,
+             error: "Người dùng chỉ đang mô tả/demo mục đích sử dụng hoặc đặt câu hỏi, không phải lệnh lên lịch hẹn giờ.",
+-            message: "Dạ em đã ghi nhận thông tin mô tả/hướng dẫn về mục đích của video/nội dung này rồi ạ! Khi nào anh/chị cần lên lịch hẹn giờ gửi tự động thì nhắn rõ để em đặt lịch nhé ạ!",
++            message: "Dạ em CHƯA đặt lịch hẹn ạ, vì câu vừa rồi giống câu hỏi hoặc mô tả. Nếu anh/chị muốn hẹn giờ, nhắn dạng: \"Hẹn 06h00 gửi nội dung ... vào nhóm này\" giúp em nhé!",
+           };
+         }
+ 
+@@ -3172,7 +3191,7 @@ export async function executeZaloAction(
+             : path.resolve(process.cwd(), "..", "scripts", "render_zalo_report.py"));
+         const pythonCmd = getPythonCommand();
+         try {
+-          await execAsync(`"${pythonCmd}" "${scriptPath}" "${tmpJsonPath}" "${outPngPath}"`, { timeout: 35000 });
++          await execFileAsync(pythonCmd, [scriptPath, tmpJsonPath, outPngPath], { timeout: 35000 });
+           try { fs.unlinkSync(tmpJsonPath); } catch { }
+ 
+           if (fs.existsSync(outPngPath)) {
+@@ -3345,7 +3364,7 @@ export async function executeZaloAction(
+         const pythonCmd = getPythonCommand();
+         let renderResult: any = null;
+         try {
+-          const { stdout } = await execAsync(`"${pythonCmd}" "${scriptPath}" "${tmpJsonPath}"`, { timeout: 60000 });
++          const { stdout } = await execFileAsync(pythonCmd, [scriptPath, tmpJsonPath], { timeout: 60000 });
+           try { fs.unlinkSync(tmpJsonPath); } catch { }
+           try {
+             renderResult = JSON.parse(stdout.trim());
+@@ -3472,7 +3491,7 @@ export async function executeZaloAction(
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_browser_automation.py");
+ 
+           try {
+-            await execAsync(`python3 "${scriptPath}" open "${firstUrl}" --screenshot "${outScreenshot}"`, { timeout: 18000 });
++            await execFileAsync("python3", [scriptPath, "open", asValue(firstUrl), "--screenshot", outScreenshot], { timeout: 18000 });
+             if (api && fs.existsSync(outScreenshot)) {
+               await sendMediaHelper(api, outScreenshot, context.threadId, context.threadType, `🌐 Ảnh chụp trang web: ${firstUrl}`);
+             }
+@@ -4313,7 +4332,7 @@ ${details.join("\n")}`;
+             ? path.resolve(process.cwd(), "scripts", "fast_zalo_finder.py")
+             : (fs.existsSync("/app/scripts/fast_zalo_finder.py") ? "/app/scripts/fast_zalo_finder.py" : path.resolve(process.cwd(), "..", "scripts", "fast_zalo_finder.py"));
+           try {
+-            const pyRes = await execAsync(`"${pythonCmd}" "${finderPy}" "${searchKw}" 10`, { timeout: 10000 });
++            const pyRes = await execFileAsync(pythonCmd, [finderPy, asValue(searchKw), "10"], { timeout: 10000 });
+             let pData: any = {};
+             try { pData = JSON.parse(pyRes.stdout || "{}"); } catch { }
+             if (pData && Array.isArray(pData.groups) && pData.groups.length > 0) {
+@@ -4344,8 +4363,7 @@ ${details.join("\n")}`;
+         );
+ 
+         try {
+-          const runCmd = `"${pythonCmd}" "${scriptPath}" export --json-input "${tempJsonPath}"`;
+-          const { stdout } = await execAsync(runCmd, { timeout: 35000 });
++          const { stdout } = await execFileAsync(pythonCmd, [scriptPath, "export", "--json-input", tempJsonPath], { timeout: 35000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout.trim());
+@@ -4583,8 +4601,7 @@ ${details.join("\n")}`;
+         );
+ 
+         try {
+-          const runCmd = `"${pythonCmd}" "${scriptPath}" edit --json-input "${tempEditJson}"`;
+-          const { stdout } = await execAsync(runCmd, { timeout: 35000 });
++          const { stdout } = await execFileAsync(pythonCmd, [scriptPath, "edit", "--json-input", tempEditJson], { timeout: 35000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout.trim());
+@@ -4694,15 +4711,9 @@ ${details.join("\n")}`;
+           : path.resolve(process.cwd(), "..", "scripts", "email_service.py");
+ 
+         try {
+-          const escTo = to.replace(/"/g, '\\"');
+-          const escSubj = subject.replace(/"/g, '\\"');
+-          const escBody = body.replace(/"/g, '\\"');
+-          const attArg = attachment ? `--attachment "${attachment.replace(/"/g, '\\"')}"` : "";
+-
+-          const { stdout } = await execAsync(
+-            `python3 "${scriptPath}" send --to "${escTo}" --subject "${escSubj}" --body "${escBody}" ${attArg}`,
+-            { timeout: 30000 }
+-          );
++          const mailArgs = [scriptPath, "send", `--to=${to}`, `--subject=${subject}`, `--body=${body}`];
++          if (attachment) mailArgs.push(`--attachment=${attachment}`);
++          const { stdout } = await execFileAsync("python3", mailArgs, { timeout: 30000 });
+ 
+           const res = JSON.parse(stdout.trim());
+           if (res.success) {
+@@ -4765,7 +4776,7 @@ ${details.join("\n")}`;
+           : path.resolve(process.cwd(), "..", "scripts", "email_service.py");
+ 
+         try {
+-          const { stdout } = await execAsync(`python3 "${scriptPath}" read --limit ${limit}`, { timeout: 20000 });
++          const { stdout } = await execFileAsync("python3", [scriptPath, "read", "--limit", String(limit)], { timeout: 20000 });
+           const res = JSON.parse(stdout.trim());
+           if (res.success) {
+             const listText = (res.emails || []).map((m: any, i: number) =>
+@@ -6460,14 +6471,14 @@ ${details.join("\n")}`;
+             : (fs.existsSync("/app/scripts/document_data_extractor.py")
+               ? "/app/scripts/document_data_extractor.py"
+               : path.resolve(process.cwd(), "..", "scripts", "document_data_extractor.py"));
+-          const queryParam = query ? `--query "${query.replace(/"/g, '')}"` : "";
+           const ext = path.extname(absPath || displayName).toLowerCase();
+           const isSpreadsheet = [".xlsx", ".xls", ".csv", ".tsv"].includes(ext);
+           const validAction = ["extract_links", "search", "summary", "read_rows", "read_content"].includes(actionType)
+             ? actionType
+             : (isSpreadsheet ? "read_rows" : "read_content");
+-          const cmd = `"${getPythonCommand()}" "${scriptPath}" "${absPath}" --action "${validAction}" --limit ${limit} --offset ${offset} ${queryParam}`;
+-          const { stdout } = await execAsync(cmd, { timeout: 20000 });
++          const extractArgs = [scriptPath, absPath, "--action", validAction, "--limit", String(limit), "--offset", String(offset)];
++          if (query) extractArgs.push(`--query=${query}`);
++          const { stdout } = await execFileAsync(getPythonCommand(), extractArgs, { timeout: 20000 });
+           const parsed = JSON.parse(stdout.trim());
+ 
+           if (!parsed.success) {
+@@ -6535,8 +6546,8 @@ ${details.join("\n")}`;
+ 
+         try {
+           if (actionType === "scan_channel") {
+-            const cmd = `"${getPythonCommand()}" "${scriptPath}" "${rawSource}" --list-links --max-items ${maxItems}`;
+-            const { stdout } = await execAsync(cmd, { timeout: 60000 });
++            const scanArgs = [scriptPath, asValue(rawSource), "--list-links", "--max-items", String(maxItems)];
++            const { stdout } = await execFileAsync(getPythonCommand(), scanArgs, { timeout: 60000 });
+             const links = stdout
+               .split("\n")
+               .filter(l => l.startsWith("LINK\t"))
+@@ -6551,8 +6562,8 @@ ${details.join("\n")}`;
+           }
+ 
+           // Chuyển đổi tệp hoặc link sang Markdown
+-          const cmd = `"${getPythonCommand()}" "${scriptPath}" "${rawSource}" -o "${outDir}" --format ${outFormat} -l vi`;
+-          const { stdout, stderr } = await execAsync(cmd, { timeout: 180000 });
++          const convertArgs = [scriptPath, asValue(rawSource), "-o", outDir, "--format", String(outFormat), "-l", "vi"];
++          const { stdout, stderr } = await execFileAsync(getPythonCommand(), convertArgs, { timeout: 180000 });
+ 
+           function findMdFiles(dir: string): string[] {
+             let files: string[] = [];
+@@ -6843,7 +6854,7 @@ ${details.join("\n")}`;
+ 
+         try {
+           const scriptPath = path.resolve(process.cwd(), "scripts", "system_screenshot.py");
+-          await execAsync(`"${getPythonCommand()}" "${scriptPath}" --url "${url}" --output "${outScreenshot}"`, { timeout: 25000 });
++          await execFileAsync(getPythonCommand(), [scriptPath, `--url=${url}`, "--output", outScreenshot], { timeout: 25000 });
+ 
+           if (fs.existsSync(outScreenshot) && fs.statSync(outScreenshot).size > 1000) {
+             await sendMediaHelper(api, outScreenshot, toId, threadType, caption);
+@@ -6930,7 +6941,7 @@ ${details.join("\n")}`;
+ 
+         try {
+           const pyCmd = getPythonCommand();
+-          await execAsync(`"${pyCmd}" "${scriptPath}" "${targetFilePath}" "${outScreenshot}"`, { timeout: 30000 });
++          await execFileAsync(pyCmd, [scriptPath, targetFilePath, outScreenshot], { timeout: 30000 });
+ 
+           if (fs.existsSync(outScreenshot) && fs.statSync(outScreenshot).size > 1000) {
+             await sendMediaHelper(api, outScreenshot, toId, threadType, caption);
+@@ -6979,11 +6990,11 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "image_search.py"));
+ 
+         const pythonCmd = process.platform === "win32" ? "python" : "python3";
+-        const cleanQuery = query.replace(/"/g, '\\"');
++        const cleanQuery = String(query);
+ 
+         try {
+           console.log(`[zalo_search_google_images] 🔍 Đang tìm kiếm ${requestedCount} ảnh cho từ khóa: "${cleanQuery}"...`);
+-          const { stdout } = await execAsync(`"${pythonCmd}" "${scriptPath}" --query "${cleanQuery}" --count ${requestedCount} --botId "${botId}"`, { timeout: 35000 });
++          const { stdout } = await execFileAsync(pythonCmd, [scriptPath, `--query=${cleanQuery}`, "--count", String(requestedCount), "--botId", String(botId)], { timeout: 35000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout.trim());
+@@ -7312,14 +7323,11 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_registration_service.py"));
+ 
+         const pythonCmd = process.platform === "win32" ? "python" : "python3";
+-        const escCode = code.replace(/"/g, '\\"');
+-        const emailArg = email ? `--email "${email.replace(/"/g, '\\"')}"` : "";
+ 
+         try {
+-          const { stdout } = await execAsync(
+-            `"${pythonCmd}" "${scriptPath}" verify --code "${escCode}" ${emailArg}`,
+-            { timeout: 30000 }
+-          );
++          const otpArgs = [scriptPath, "verify", `--code=${code}`];
++          if (email) otpArgs.push(`--email=${email}`);
++          const { stdout } = await execFileAsync(pythonCmd, otpArgs, { timeout: 30000 });
+ 
+           let res: any = null;
+           try {
+@@ -7366,8 +7374,7 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_customer_manager.py"));
+ 
+         try {
+-          const escQuery = query.replace(/"/g, '\\"');
+-          const { stdout } = await execAsync(`"${pythonCmd}" "${scriptPath}" check "${escQuery}"`, { timeout: 20000 });
++          const { stdout } = await execFileAsync(pythonCmd, [scriptPath, "check", asValue(query)], { timeout: 20000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout);
+@@ -7423,14 +7430,11 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_customer_manager.py"));
+ 
+         try {
+-          const escQuery = query.replace(/"/g, '\\"');
+-          const escPlan = plan.replace(/"/g, '\\"');
+-          const escNote = note.replace(/"/g, '\\"');
+-          let cmd = `"${pythonCmd}" "${scriptPath}" upgrade "${escQuery}" --plan "${escPlan}" --months ${months}`;
+-          if (zaloQuota) cmd += ` --zalo ${zaloQuota}`;
+-          if (escNote) cmd += ` --note "${escNote}"`;
+-
+-          const { stdout } = await execAsync(cmd, { timeout: 25000 });
++          const accountArgs = [scriptPath, "upgrade", asValue(query), `--plan=${plan}`, "--months", String(months)];
++          if (zaloQuota) accountArgs.push("--zalo", String(zaloQuota));
++          if (note) accountArgs.push(`--note=${note}`);
++
++          const { stdout } = await execFileAsync(pythonCmd, accountArgs, { timeout: 25000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout);
+@@ -7478,8 +7482,7 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_customer_manager.py"));
+ 
+         try {
+-          const escQuery = query.replace(/"/g, '\\"');
+-          const { stdout } = await execAsync(`"${pythonCmd}" "${scriptPath}" delete "${escQuery}"`, { timeout: 35000 });
++          const { stdout } = await execFileAsync(pythonCmd, [scriptPath, "delete", asValue(query)], { timeout: 35000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout);
+@@ -7532,14 +7535,11 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_customer_manager.py"));
+ 
+         try {
+-          const escQuery = query.replace(/"/g, '\\"');
+-          const escPlan = plan.replace(/"/g, '\\"');
+-          const escNote = note.replace(/"/g, '\\"');
+-          let cmd = `"${pythonCmd}" "${scriptPath}" gift "${escQuery}" --plan "${escPlan}" --months ${months}`;
+-          if (zalo > 0) cmd += ` --zalo ${zalo}`;
+-          if (escNote) cmd += ` --note "${escNote}"`;
+-
+-          const { stdout } = await execAsync(cmd, { timeout: 25000 });
++          const accountArgs = [scriptPath, "gift", asValue(query), `--plan=${plan}`, "--months", String(months)];
++          if (zalo > 0) accountArgs.push("--zalo", String(zalo));
++          if (note) accountArgs.push(`--note=${note}`);
++
++          const { stdout } = await execFileAsync(pythonCmd, accountArgs, { timeout: 25000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout);
+@@ -7582,13 +7582,11 @@ ${details.join("\n")}`;
+             : path.resolve(process.cwd(), "..", "scripts", "anlac_customer_manager.py"));
+ 
+         try {
+-          const escQuery = query.replace(/"/g, '\\"');
+-          const escReason = reason.replace(/"/g, '\\"');
+           const subCmd = lockAction.includes("unlock") || lockAction.includes("mở") ? "unlock" : "lock";
+-          let cmd = `"${pythonCmd}" "${scriptPath}" ${subCmd} "${escQuery}"`;
+-          if (escReason && subCmd === "lock") cmd += ` --reason "${escReason}"`;
++          const lockArgs = [scriptPath, subCmd, asValue(query)];
++          if (reason && subCmd === "lock") lockArgs.push(`--reason=${reason}`);
+ 
+-          const { stdout } = await execAsync(cmd, { timeout: 20000 });
++          const { stdout } = await execFileAsync(pythonCmd, lockArgs, { timeout: 20000 });
+           let parsed: any = null;
+           try {
+             parsed = JSON.parse(stdout);
+diff --git a/zalo-bridge/src/zaloManager.ts b/zalo-bridge/src/zaloManager.ts
+index 8c50d23b..d2b70e95 100644
+--- a/zalo-bridge/src/zaloManager.ts
++++ b/zalo-bridge/src/zaloManager.ts
+@@ -20,6 +20,7 @@ import {
+   getGroupReplyRule,
+ } from "./profileManager.js";
+ import { upsertAndAssignSkill } from "./skillsManager.js";
++import { pickScheduleClient, canAutoAssignSkill, hasChineseCharacters } from "./botSafety.js";
+ import { generateAIResponse, runAutonomousAgentLoop } from "./aiService.js";
+ import { getAntigravityAccount } from "./antigravityManager.js";
+ import { appendDatabaseThreadMemory } from "./databaseManager.js";
+@@ -971,12 +972,7 @@ export class ZaloMultiAccountManager extends EventEmitter {
+ 
+   constructor() {
+     super();
+-    schedulerManager.setApiClientGetter((accId: string) => {
+-      if (accId && this.activeClients.has(accId)) {
+-        return this.activeClients.get(accId)!;
+-      }
+-      return Array.from(this.activeClients.values())[0] || null;
+-    });
++    schedulerManager.setApiClientGetter((accId: string) => pickScheduleClient(accId, this.activeClients));
+   }
+ 
+   public getLogs(accountId?: string): ActivityLog[] {
+@@ -1430,7 +1426,9 @@ export class ZaloMultiAccountManager extends EventEmitter {
+                 /(?:quy\s*trình|quy\s*chuẩn|kỷ\s*luật|nguyên\s*tắc\s*vàng|thông\s*tin\s*quản\s*trị|hướng\s*dẫn|báo\s*cáo\s*0?8)/i.test(textFileContent)
+               );
+ 
+-            if (isSkillDoc && textFileContent) {
++            // Chỉ admin (theo UID) được dạy bot, tin nhắn của khách không được thành skill hay bộ não.
++            const canTeachByFile = canAutoAssignSkill(senderId);
++            if (canTeachByFile && isSkillDoc && textFileContent) {
+               console.log(`[ZaloManager] 🎯 Phát hiện tệp kỹ năng từ Zalo: "${media.fileName}" (${senderName})! Tiến hành nạp/nâng cấp...`);
+               try {
+                 let skillName = media.fileName.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
+@@ -1468,7 +1466,7 @@ ${textFileContent}
+               } catch (upsertErr: any) {
+                 console.error(`[ZaloManager] Lỗi tự động nạp kỹ năng từ ${media.fileName}:`, upsertErr);
+               }
+-            } else if (isLearningDocOrIntent && textFileContent) {
++            } else if (canTeachByFile && isLearningDocOrIntent && textFileContent) {
+               console.log(`[ZaloManager] 🧠 Phát hiện tài liệu học tập/quy trình: "${media.fileName}" (${senderName}). Tiến hành nạp vào Bộ Não Vĩnh Viễn...`);
+               try {
+                 // 1. Nạp vĩnh viễn vào memories/BRAIN_KNOWLEDGE.md và đồng bộ sang Database của mọi AI
+@@ -1838,7 +1836,7 @@ ${videoTrans.misreadWords && videoTrans.misreadWords.length > 0 ? `• Các ch
+         const hasSkillFormatInChat = /(?:^|\n)#+\s*(?:KỸ\s*NĂNG|SKILL)/i.test(rawUserText);
+         const isLearnIntent = /(?:(?:em\s+)?học\s+(?:cái\s+này|file\s+này|tệp\s+này|tài\s+liệu\s+này|quy\s*trình\s*này|nội\s*dung\s*này|cách\s+làm|tiêu\s*chí|công\s*thức|mẫu\s*biểu|báo\s*cáo)|^(?:hãy\s+)?(?:học|nạp|lưu)\s+kỹ\s+năng|học\s*(?:cái\s*)?nội\s*dung|học\s*(?:tài\s*liệu|file|tệp|bài|quy\s*trình)|học\s*đi|học\s*thuộc|tiếp\s*thu|đọc\s*(?:và\s*)?nhớ|tài\s*liệu\s*học|dạy\s*(?:cho\s*)?em|quy\s*trình\s*mới|quy\s*chuẩn|kỷ\s*luật|hướng\s*dẫn|nắm\s*rõ|áp\s*dụng\s*quy\s*trình)/i.test(rawUserText);
+ 
+-        if (hasSkillFormatInChat || isLearnIntent) {
++        if (canAutoAssignSkill(senderId) && (hasSkillFormatInChat || isLearnIntent)) {
+           try {
+             // Xác định nội dung tài liệu / quy trình cần học (từ cache tệp vừa gửi, tin nhắn quote, hoặc text trực tiếp)
+             let learnContent = "";
+@@ -1897,7 +1895,7 @@ ${learnContent.slice(0, 4000)}
+         // TỰ ĐỘNG BẮT VÀ GHI NHỚ VÀO BỘ NÃO VĨNH VIỄN TOÀN HỆ THỐNG KHI ĐƯỢC DẠY / DẶN DÒ / CUNG CẤP QUY ĐỊNH
+         const isTeachingOrDirective = /(?:^|\s)(?:nhớ\s+là|từ\s+nay\s+nhớ|lưu\s+vào\s+bộ\s+não|lưu\s+vào\s+não|anh\s+dặn\s+là|dặn\s+em\s+là|quy\s+định\s+là|học\s+phí\s+là|lịch\s+học\s+là|ghi\s+nhớ\s+giúp\s+anh|bài\s+học\s+là|kiến\s+thức\s+này\s+là|thông\s+tin\s+này\s+là|nhớ\s+kỹ\s+nha|từ\s+bây\s+giờ\s+nhớ|quy\s+tắc\s+là|nhớ\s+dùm\s+anh|nhớ\s+giùm\s+anh|nhớ\s+giúp\s+anh)\b/i.test(rawUserText);
+ 
+-        if (isTeachingOrDirective) {
++        if (isTeachingOrDirective && canAutoAssignSkill(senderId)) {
+           try {
+             const ok = appendPermanentBrainKnowledge(rawUserText, senderName);
+             if (ok) {
+@@ -1974,7 +1972,7 @@ ${textMatch.vocabularyExcerpt ? `• TỪ VỰNG TRỌNG TÂM CỦA BÀI:\n"""\n
+                 ]);
+                 if (geminiAudioRes && geminiAudioRes.transcript) {
+                   recognizedText = geminiAudioRes.transcript.trim();
+-                  recognizedLang = geminiAudioRes.language || (/[\\u4e00-\\u9fa5]/.test(recognizedText) ? "zh" : "vi");
++                  recognizedLang = geminiAudioRes.language || (hasChineseCharacters(recognizedText) ? "zh" : "vi");
+                 }
+               } catch (gErr: any) {
+                 console.warn(`[ZaloManager] Gemini Audio STT dự phòng lỗi:`, gErr?.message);
+@@ -1984,7 +1982,7 @@ ${textMatch.vocabularyExcerpt ? `• TỪ VỰNG TRỌNG TÂM CỦA BÀI:\n"""\n
+             if (isInaudible || (!recognizedText && !isVoiceNote)) {
+               content = `[Tin nhắn thoại từ ${senderName}]: [Không nghe rõ âm thanh hoặc âm thanh im lặng]`;
+             } else if (recognizedText) {
+-              isChineseVoice = recognizedLang === "zh" || /[\\u4e00-\\u9fa5]/.test(recognizedText);
++              isChineseVoice = recognizedLang === "zh" || hasChineseCharacters(recognizedText);
+               const isCorrectionRequest = /(?:sửa\s*bài|chấm\s*bài|sửa\s*phát\s*âm|chấm\s*phát\s*âm|nghe\s*xem|phát\s*âm\s*chuẩn|bài\s*tập\s*tiếng\s*trung|nộp\s*bài)/i.test(rawUserText || recognizedText);
+ 
+               if (isChineseVoice) {

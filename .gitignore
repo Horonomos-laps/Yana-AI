@@ -144,6 +144,9 @@ untitled.yana-canvas.json
 .planning/**/*.png
 .yana-ai/project-memory.md
 
+# Swift build output (paths exceed the Windows limit when checked out)
+tools/yana-studio/native-macos/.build/
+
 # Local assistant-memory backup: personal notes and account identifiers, never commit.
 # (Removed from the tree; it still exists in git history -- see the report.)
 .claude/MEMORY_BACKUP.md

@@ -387,7 +387,7 @@ pub fn cmd_authority_verify(json: bool, public_key_files: &[PathBuf], strict: bo
         if report.trusted_key_ids.is_empty() {
             println!("  keys: none (no signed records to check)");
         } else {
-            println!("  signatures checked against {} trusted signer(s); the ids are in the --json report.", report.trusted_key_ids.len());
+            println!("  signatures checked against the trusted signers; the ids are in the --json report.");
         }
         let legacy = report.decisions_legacy + report.executions_legacy;
         if legacy > 0 {

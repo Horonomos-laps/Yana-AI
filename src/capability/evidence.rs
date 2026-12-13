@@ -58,7 +58,7 @@ impl ToolEvidence {
         })?;
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
-        let sha256 = format!("{:x}", hasher.finalize());
+        let sha256: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
         let modified_at = meta.modified().ok().and_then(|t| {
             t.duration_since(UNIX_EPOCH)
                 .ok()

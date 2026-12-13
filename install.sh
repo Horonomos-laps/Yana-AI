@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Yana AI — One-line installer
-# Usage: curl -sSL https://raw.githubusercontent.com/yanacuti1121/yana-ai/main/install.sh | bash
+# Usage: curl -sSL https://raw.githubusercontent.com/Horonomos-laps/Yana-AI/main/install.sh | bash
 #
 # Options (env vars):
 #   YANA_DIR       — install target (default: .claude in current dir)
@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-REPO="yanacuti1121/yana-ai"
+REPO="Horonomos-laps/Yana-AI"
 INSTALL_DIR="${YANA_DIR:-.claude}"
 SKIP_TEST="${YANA_SKIP_TEST:-0}"
 SUPERVISOR_MODE="${YANA_SUPERVISOR:-ask}"

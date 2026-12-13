@@ -180,14 +180,13 @@ fn render_onboard(data: &GraphData) -> String {
 }
 
 pub fn cmd_diff(data: &GraphData, base: &str, target: &str) -> Result<()> {
-    use std::process::Command;
     if base.starts_with('-') {
         anyhow::bail!("base must be a revision, not an option: '{base}'");
     }
-    let out = Command::new("git")
-        .args(["diff", "--name-only", base])
-        .current_dir(target)
-        .output()?;
+    let out = crate::capability::command_isolation::git(
+        std::path::Path::new(target),
+        &["diff", "--name-only", "--no-ext-diff", base],
+    )?;
     if !out.status.success() {
         anyhow::bail!("git diff failed: {}", String::from_utf8_lossy(&out.stderr));
     }

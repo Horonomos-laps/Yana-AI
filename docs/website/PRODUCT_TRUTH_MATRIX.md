@@ -117,7 +117,7 @@ tìm thấy dòng tương ứng → không viết claim đó, hoặc quay lại 
 | `pip install yana-ai` + `yana-ai install` | **LIVE** | `pyproject.toml`, PyPI badge trong README |
 | `cargo install yana-rt` | **LIVE** | `Cargo.toml`, crates.io badge trong README |
 | npm distribution | **HISTORICAL — bỏ vĩnh viễn, đừng nhắc như 1 lựa chọn hiện tại** | `VERSIONING.md` — 3 lần thử đều 403, đóng 2026-08-01 |
-| Yana AI Desktop (.dmg/.exe/.AppImage v1.4.8) | **LIVE** | Đang phát hành thật trên yana.vutam.link hôm nay |
+| Yana AI Desktop (.dmg/.exe/.AppImage v1.4.8) | **LIVE** | Đang phát hành thật trên yana.horonomos.com hôm nay |
 
 ---
 

@@ -13,6 +13,7 @@ pub mod browser_fetch;
 mod checkpoint_hook;
 pub mod cli;
 pub mod command;
+pub mod command_isolation;
 pub mod config_trust;
 pub mod config_write;
 pub mod egress;

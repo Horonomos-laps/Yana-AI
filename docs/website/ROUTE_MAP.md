@@ -46,8 +46,8 @@ plan cho route cũ. Đây là bản đề xuất — cần anh xác nhận trư�
 
 | Route cũ | Trạng thái hiện tại | Đề xuất |
 |---|---|---|
-| `yana.vutam.link/` | Trang chủ ecosystem (đã redesign, PR #325) | ✅ Giữ nguyên — đây chính là route duy nhất |
-| `yana.vutam.link/desktop.html` | **ĐÃ XOÁ (2026-09-10, quyết định của anh: "xóa chỉ giữ đúng một trang duy nhất yana.vutam.link")** | Không redirect — file không còn tồn tại. Mọi link nội bộ từng trỏ tới `/desktop.html` (`docs/commands.html` nav) đã cập nhật sang `/#ecosystem` + `/governance.html`. |
+| `yana.horonomos.com/` | Trang chủ ecosystem (đã redesign, PR #325) | ✅ Giữ nguyên — đây chính là route duy nhất |
+| `yana.horonomos.com/desktop.html` | **ĐÃ XOÁ (2026-09-10, quyết định của anh: "xóa chỉ giữ đúng một trang duy nhất yana.horonomos.com")** | Không redirect — file không còn tồn tại. Mọi link nội bộ từng trỏ tới `/desktop.html` (`docs/commands.html` nav) đã cập nhật sang `/#ecosystem` + `/governance.html`. |
 | `.claude/docs/index.html` | Bản mirror byte-identical (yêu cầu bởi `check_counts.py`) | ✅ Giữ — `MIRROR_PAIRS` trong `check_counts.py` giờ chỉ còn đúng 1 cặp (index.html), đã xoá cặp desktop.html khỏi cả `core/scripts/` và `.claude/scripts/` |
 
 ## Đã quyết (anh Tâm, 2026-09-10)

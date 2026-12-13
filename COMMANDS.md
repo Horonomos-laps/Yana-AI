@@ -176,7 +176,7 @@ mid-session.
 ## Local model — TurboFieldfare
 
 Not part of the `yana-ai` binary — a separate local model server the
-`turbofieldfare` provider (`src/chat/openai_compat.rs`, `tools/yana-web/server.js`)
+`turbofieldfare` provider (`src/chat/openai_compat.rs`, `server.js` in yana-web)
 talks to on `127.0.0.1:8091`.
 
 ```bash

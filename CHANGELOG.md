@@ -8,7 +8,55 @@ All notable changes to Yana AI release packs are documented here.
 
 ---
 
-## Unreleased: approved commands run, and say they are not isolated
+## Unreleased (1.5.7): install Yana once for every folder
+
+- `yana-ai install --global` adds Yana's hooks to each coding tool found on the
+  machine, in its own user-level file: Claude Code, Codex, Gemini CLI,
+  Antigravity CLI and Cursor. Projects need no install of their own. Existing
+  hooks are kept, a backup is written first, and `--remove` takes it all out.
+- `yana-rt guard destructive --host <tool>` reads each tool's payload and
+  writes the deny the way that tool reads it. Without `--host` it works as before.
+- One short rule file, `core/global/YANA.md`, goes into each tool's
+  instruction file as a marked block.
+- Codex runs a hook only after you trust it (`/hooks`, then `t`).
+- In Claude Code and Codex, a code map of the current git project is built in
+  the background at session start, under `~/.yana-ai/projects/`, when Graphify
+  is installed at `~/.yana-ai/tools/graphify`. No model is called and nothing
+  is written into the project. Tried in a real Claude Code session only.
+
+## yana-rt (crates.io), yana-ai (PyPI) and product 1.5.6: the app's Auto mode works (2026-11-28)
+
+- A headless chat turn may name its lease subject (`agent_id`, for example
+  `agent:yana-app`). Earlier releases refused the field, so Auto turns failed.
+- Such a turn uses only leases granted with `yana-rt lease grant --personal`,
+  kept outside the project. A `.yana-ai/leases.json` shipped in a folder never
+  covers it. A command the agent starts is refused that grant (defence in depth).
+- A personal grant covers only the short safe list (such as `git status`,
+  `cargo test`, `npm test`, `ls`, `cat`), with the program named without a path,
+  every path inside the project and no option that writes elsewhere or names a
+  program. It never covers structure files, and does not apply in the away mode
+  or at level 1. `make`, `npm run` and `pytest` still ask.
+- A build or a test runs the project's own code, and `git status` or `git diff`
+  run programs that the folder's git configuration names. With Auto on, code the
+  agent writes, or a hostile folder's own code, can therefore run with your full
+  rights.
+- A paused turn is resumed only in the folder it was paused in, and uses the
+  subject named by the resume request, not the one in the stored record.
+- A command lease no longer matches a call whose command cannot be read.
+- Commands still run without isolation.
+
+---
+
+## yana-rt (crates.io), yana-ai (PyPI) and product 1.5.5: remembered approvals, control levels, away mode, shared provider keys (2026-11-28)
+
+Update with `cargo install yana-rt` and `pip install -U yana-ai`. The Yana app
+shows the new controls only with a `yana-rt` of 1.5.5 or newer.
+
+1.5.5 was prepared on 2026-11-19 and released on 2026-11-28 with the changes
+below added.
+
+**Approved commands run, and say they are not isolated.** This changes what an
+approval does; read it before updating.
 
 - An approved command runs directly in the working folder, with the rights of
   your account, its environment and network access. The approval says it is not
@@ -35,10 +83,11 @@ All notable changes to Yana AI release packs are documented here.
 - The approval store is no longer written through a symlinked `.yana-ai` folder
   or a planted temporary file.
 
----
+**Also in 1.5.5:**
 
-## Unreleased: provider keys saved once
-
+- **Thirteen more providers** run on the OpenAI-compatible adapter: Mistral,
+  Together, Fireworks, DeepInfra, Cerebras, SambaNova, Perplexity, Qwen,
+  Cohere, AI21, ERNIE, vLLM and Jan. They were not called with real keys.
 - `yana-rt os credential set --if-absent <provider>` leaves an existing key
   alone (exit 3). `os credential status --json` also reports
   `native_secret_unknown` and `native_secret_removed`.
@@ -57,13 +106,8 @@ All notable changes to Yana AI release packs are documented here.
 - Control levels no longer approve `security`, `yana-rt os`, `yana-rt chat` or
   `find -exec` by themselves, and MCP and LSP servers are marked as started by
   the agent.
-
----
-
-## yana-rt (crates.io), yana-ai (PyPI) and product 1.5.5: remembered approvals, control levels, away mode (2026-11-19)
-
-Update with `cargo install yana-rt` and `pip install -U yana-ai`. The Yana app
-shows the new controls only with a `yana-rt` of 1.5.5 or newer.
+- **Experimental:** `yana-rt bridge serve` opens a local socket for Yana apps.
+  No app connects to it yet and it has had no security review.
 
 - **Remember an approval.** An approved command can be remembered for the
   session or for the project. The grant is pinned to the exact command text and
@@ -84,7 +128,7 @@ shows the new controls only with a `yana-rt` of 1.5.5 or newer.
   because only the per-call approval path had an implementation for it. Leases
   that already existed now really run commands and write files. MCP, LSP and web
   search still do not run on an allow alone.
-- Known limits: an approved command that is not sandboxed can still write under
+- Known limits: an approved command can write under
   `$HOME`, so the trust store is not tamper-proof against it; `decided_by` and
   `scope` come from unauthenticated stdin; a remembered command is pinned by its
   text, not by what the program does.

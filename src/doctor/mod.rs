@@ -225,10 +225,7 @@ fn check_git_installed() -> Check {
 }
 
 fn check_git_repo(target: &str) -> Check {
-    let output = std::process::Command::new("git")
-        .args(["rev-parse", "--git-dir"])
-        .current_dir(target)
-        .output();
+    let output = crate::capability::command_isolation::git(Path::new(target), &["rev-parse", "--git-dir"]);
     if output.is_ok_and(|output| output.status.success()) {
         Check::pass("git repo", "valid git repository")
     } else {
@@ -241,10 +238,10 @@ fn check_git_repo(target: &str) -> Check {
 }
 
 fn check_git_clean(target: &str) -> Check {
-    let out = std::process::Command::new("git")
-        .args(["status", "--porcelain"])
-        .current_dir(target)
-        .output();
+    let out = crate::capability::command_isolation::git(
+        Path::new(target),
+        &["status", "--porcelain", "--ignore-submodules=dirty"],
+    );
     match out {
         Ok(o) => {
             let s = String::from_utf8_lossy(&o.stdout);
@@ -285,10 +282,7 @@ fn check_git_clean(target: &str) -> Check {
 }
 
 fn check_git_branch(target: &str) -> Check {
-    let output = std::process::Command::new("git")
-        .args(["branch", "--show-current"])
-        .current_dir(target)
-        .output();
+    let output = crate::capability::command_isolation::git(Path::new(target), &["branch", "--show-current"]);
     let Ok(output) = output else {
         return Check::info("git branch", "unavailable");
     };
@@ -471,10 +465,7 @@ fn check_mcp_config(target: &str) -> Check {
 }
 
 fn check_env_secrets(target: &str) -> Check {
-    let out = std::process::Command::new("git")
-        .args(["ls-files", "--error-unmatch", ".env"])
-        .current_dir(target)
-        .output();
+    let out = crate::capability::command_isolation::git(Path::new(target), &["ls-files", "--error-unmatch", ".env"]);
     if out.is_ok_and(|output| output.status.success()) {
         return Check::fail(
             ".env tracking",

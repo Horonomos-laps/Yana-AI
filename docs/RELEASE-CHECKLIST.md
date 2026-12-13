@@ -153,7 +153,7 @@ badge tracked the Desktop app's own most-recently-*published* release
 rather than the Product version, so `su-gia` deliberately left it
 uncovered rather than risk advertising a download that didn't exist yet.
 The file was retired 2026-09 (anh's decision: one page,
-`yana.vutam.link` = `docs/index.html`); the gap no longer applies because
+`yana.horonomos.com` = `docs/index.html`); the gap no longer applies because
 there is nothing left to leave uncovered.
 
 **2026-08-23 update — closing the "found by chance" gap directly.** Every

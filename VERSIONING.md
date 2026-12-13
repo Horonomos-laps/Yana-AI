@@ -16,14 +16,12 @@ changed.
 
 ## App versions (GitHub Releases, not registries)
 
-The apps under `tools/` carry their own versions and ship through GitHub
-Releases, not PyPI or crates.io. They are separate from the three axes above.
+The apps live in their own repositories and are separate from the three axes above.
 
-| App | Version source | Release tag | Built by |
-|---|---|---|---|
-| **Yana Studio** | `tools/yana-studio/package.json` | `studio-v*` | `.github/workflows/yana-studio-desktop.yml` |
-| **Yana Desktop** | `tools/yana-desktop/package.json` | `v*` | `.github/workflows/desktop.yml` |
-| **Yana Web** | `tools/yana-web/package.json` | none | no workflow of its own; runs inside Desktop and in its Docker image |
+| App | Where | Release tag |
+|---|---|---|
+| **Yana for macOS** (includes Yana Studio) | [Yana-studio](https://github.com/Horonomos-laps/Yana-studio), `yana-app/` and `yana-ide/` | `app-v*` |
+| **Yana Web** | [yana-web](https://github.com/Horonomos-laps/yana-web) | none; run from source |
 
 To see what shipped last, run `gh release list` or
 `gh run list --workflow <workflow file>`. This table deliberately holds no
@@ -110,7 +108,7 @@ Versioning table, and `.github/workflows/herald.yml` re-runs it on every
 `v*` tag push as defense-in-depth. See `docs/RELEASE-CHECKLIST.md`'s
 Step 6 for the full mechanism. (`docs/desktop.html` used to be a
 deliberate, documented gap here — different release cadence than the
-version fields above — but the file was retired 2026-09; yana.vutam.link
+version fields above — but the file was retired 2026-09; yana.horonomos.com
 is now a single page, `docs/index.html`, and the gap no longer applies.)
 
 **Scheduled re-verification, and publish parity (added 2026-08-23):**

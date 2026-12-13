@@ -46,7 +46,7 @@
   ],
   "no_reused_reference_assets": true,
   "real_app_capture": {
-    "release": "https://github.com/yanacuti1121/Yana-AI/releases/tag/studio-v1.7.0",
+    "release": "https://github.com/Horonomos-laps/Yana-AI/releases/tag/studio-v1.7.0",
     "asset": "Yana-Studio-IDE-1.7.0-mac-arm64.dmg",
     "bundle": "link.vutam.yana.studio",
     "bundle_short_version": "1.141.0",

@@ -158,6 +158,16 @@ enum Commands {
         #[command(subcommand)]
         action: LevelAction,
     },
+    /// Command isolation: run the agent's commands in this folder confined (no
+    /// network, writes limited to the folder and a temporary directory, common
+    /// credential places unreadable). It narrows what a command reaches and is
+    /// not a complete barrier. Off until the person turns it on. macOS only.
+    ///
+    /// DOCTOR_DISPATCH_EXEMPT: run directly as `yana-rt isolation on` or `off` by the person at the terminal or by the app; it is deliberately not reachable through `bin/yana`, so a script or agent that only drives the wrapper does not reach it. A confined command cannot write the record, and the authority chain treats this as a command an agent never runs for itself.
+    Isolation {
+        #[command(subcommand)]
+        action: IsolationAction,
+    },
     /// Away mode: let the work continue while you are gone, inside a box you
     /// set first (time, a number of actions, a level from 3 to 5). Dangerous
     /// actions are never approved: they wait in a queue for you.
@@ -841,6 +851,10 @@ enum LeaseAction {
         /// checked here.
         #[arg(long)]
         parent_lease_id: Option<String>,
+        /// Keep the lease outside this folder, for your own app's turns (its
+        /// "Auto" mode). Only this kind covers a turn you started yourself.
+        #[arg(long, conflicts_with = "parent_lease_id")]
+        personal: bool,
         #[arg(long)]
         json: bool,
     },
@@ -854,6 +868,31 @@ enum LeaseAction {
     /// next authority check, no grace period
     Revoke {
         id: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum IsolationAction {
+    /// Show whether commands in this folder run confined
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run the agent's commands in this folder confined
+    On {
+        /// Who is choosing, recorded with the setting
+        #[arg(long, default_value = "human:cli")]
+        decided_by: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run them with the rights of your account again
+    Off {
+        /// Who is choosing, recorded with the setting
+        #[arg(long, default_value = "human:cli")]
+        decided_by: String,
         #[arg(long)]
         json: bool,
     },
@@ -1400,6 +1439,7 @@ fn dispatch() {
                 expires_in_minutes,
                 invocation_budget,
                 parent_lease_id,
+                personal,
                 json,
             } => {
                 if let Err(error) = capability::lease::cmd_lease_grant(
@@ -1410,6 +1450,7 @@ fn dispatch() {
                     expires_in_minutes,
                     invocation_budget,
                     parent_lease_id,
+                    personal,
                     json,
                 ) {
                     eprintln!("[lease] {error:#}");
@@ -1429,6 +1470,18 @@ fn dispatch() {
                 }
             }
         },
+        Commands::Isolation { action } => {
+            use capability::command_isolation as isolation;
+            let outcome = match action {
+                IsolationAction::Status { json } => isolation::cmd_isolation_status(json),
+                IsolationAction::On { decided_by, json } => isolation::cmd_isolation_set(true, &decided_by, json),
+                IsolationAction::Off { decided_by, json } => isolation::cmd_isolation_set(false, &decided_by, json),
+            };
+            if let Err(error) = outcome {
+                eprintln!("[isolation] {error:#}");
+                std::process::exit(2);
+            }
+        }
         Commands::Level { action } => {
             let outcome = match action {
                 LevelAction::Get { json } => runtime::cmd_level_get(json),

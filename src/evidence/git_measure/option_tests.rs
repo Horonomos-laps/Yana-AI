@@ -5,6 +5,7 @@
 
 use super::*;
 use std::fs;
+use std::process::Command;
 use tempfile::tempdir;
 
 fn repo() -> tempfile::TempDir {

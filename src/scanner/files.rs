@@ -185,15 +185,11 @@ pub fn is_ignored(rel_path: &str, patterns: &[String]) -> bool {
 /// set: an empty set would make an audit scan nothing and report clean, and an
 /// option such as `--output=<path>` would make git overwrite that file.
 pub fn get_diff_files(base: &str, target: &str) -> Result<HashSet<String>, String> {
-    use std::process::Command;
     if base.starts_with('-') {
         return Err(format!("--diff base must be a revision, not an option: '{base}'"));
     }
     let run = |args: &[&str]| -> Result<Vec<String>, String> {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(target)
-            .output()
+        let out = crate::capability::command_isolation::git(std::path::Path::new(target), args)
             .map_err(|e| format!("could not run git: {e}"))?;
         if !out.status.success() {
             return Err(format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));

@@ -1,12 +1,12 @@
 [package]
 name = "yana-rt"
-version = "1.5.5"
+version = "1.5.7"
 edition = "2021"
-description = "Yana AI Runtime — safety CLI for AI agents: scan, graph, vault, hunt, ci, map, fix, doctor"
+description = "Safety guard for AI coding agents such as Claude Code. Models propose, Yana decides."
 license = "Apache-2.0"
-repository = "https://github.com/yanacuti1121/yana-ai"
-homepage = "https://yanacuti1121.github.io/yana-ai"
-documentation = "https://github.com/yanacuti1121/yana-ai#readme"
+repository = "https://github.com/Horonomos-laps/Yana-AI"
+homepage = "https://yana.horonomos.com"
+documentation = "https://github.com/Horonomos-laps/Yana-AI#readme"
 keywords = ["ai-safety", "claude-code", "security", "agent", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
@@ -106,8 +106,8 @@ ureq       = { version = "3", features = ["json"],   optional = true }
 # YAML. Replaces serde_yml 0.0.13, an unmaintained shim pinned to noyalib
 # 0.0.5 (RUSTSEC-2026-0333: resource budgets not enforced on typed
 # deserialization, fixed in 0.0.53).
-noyalib    = { version = "0.0.62",                   optional = true }
-sha2       = { version = "0.10",                     optional = true }
+noyalib    = { version = "0.0.64",                   optional = true }
+sha2       = { version = "0.11",                     optional = true }
 libc       = { version = "0.2",                      optional = true }
 url        = { version = "2",                        optional = true }
 # SQLite for the session database (WS4). Pinned exactly (rule 44) and with
@@ -138,7 +138,7 @@ tree-sitter-go         = { version = "0.25.0",  optional = true }
 # release (`=3.6.0`), never a pre-release, per Phase 8 Design Review's own
 # finding: a beta dependency on a security-critical guard path is a real
 # risk, not a style preference. Bump it deliberately, together with Cargo.lock.
-rmcp  = { version = "=3.11.0", features = ["server", "transport-io", "client"], optional = true }
+rmcp  = { version = "=3.12.0", features = ["server", "transport-io", "client"], optional = true }
 tokio = { version = "1", features = ["full"], optional = true }
 
 # Discord remote adapter only (see `discord` feature above). Sync WebSocket

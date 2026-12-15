@@ -114,7 +114,7 @@ sha2       = { version = "0.11",                     optional = true }
 # `getrandom` supplies the 32-byte secret and the 128-bit receipt ids straight from the OS,
 # so no `rand` crate is pulled in.
 ed25519-dalek = { version = "3",                     optional = true }
-getrandom  = { version = "0.3",                      optional = true }
+getrandom  = { version = "0.4",                      optional = true }
 libc       = { version = "0.2",                      optional = true }
 url        = { version = "2",                        optional = true }
 # SQLite for the session database (WS4). Pinned exactly (rule 44) and with

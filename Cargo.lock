@@ -2405,9 +2405,9 @@ checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 
 [[package]]
 name = "noyalib"
-version = "0.0.64"
+version = "0.0.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3cf2ffa70c599216d9382e0d5c6be46e487ca311ad32d330b7e331246eea0ae"
+checksum = "eed30659ad0dfec75af515cee2927caf08038ba330d5a39ca89de64e57453a39"
 dependencies = [
  "hashbrown 0.17.1",
  "indexmap",

@@ -13,7 +13,7 @@
     "verify": "node scripts/verify-media.mjs"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.548",
+    "@remotion/cli": "4.0.550",
     "@remotion/fonts": "4.0.548",
     "remotion": "4.0.548",
     "react": "19.3.1",

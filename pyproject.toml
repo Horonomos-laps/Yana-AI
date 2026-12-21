@@ -83,6 +83,7 @@ packages = ["src/yana_ai"]
 "core/memory/trust-ledger.js" = "yana_ai/core/memory/trust-ledger.js"
 ".claude-plugin" = "yana_ai/.claude-plugin"
 "gates" = "yana_ai/gates"
+"guards" = "yana_ai/guards"
 "scanner" = "yana_ai/scanner"
 "policy" = "yana_ai/policy"
 "adapters" = "yana_ai/adapters"
@@ -96,6 +97,7 @@ include = [
   "core/",
   ".claude-plugin/",
   "gates/",
+  "guards/",
   "scanner/",
   "policy/",
   "adapters/",
@@ -108,6 +110,7 @@ include = [
 ]
 # `python -m build` builds the wheel FROM this sdist, so the sdist must not carry per-user state either.
 exclude = [
+  "/.planning/",
   "core/memory/L2_session",
   "core/memory/agent-journals",
   "core/memory/audit",

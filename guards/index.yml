@@ -21,6 +21,7 @@ guards:
   api-destruct-guard:
     description: "Block destructive API calls (DELETE/DROP/TRUNCATE patterns)"
     hook_type: PreToolUse
+    matcher: "Bash"
     risk_level: unclassified  # not yet human-reviewed — see gen_guards_index.py
     file: api-destruct-guard.sh
 
@@ -136,6 +137,7 @@ guards:
   db-protect:
     description: "Block destructive database operations"
     hook_type: PreToolUse
+    matcher: "Bash"
     risk_level: unclassified  # not yet human-reviewed — see gen_guards_index.py
     file: db-protect.sh
 

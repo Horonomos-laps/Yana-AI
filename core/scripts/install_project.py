@@ -6,141 +6,32 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
-from sync_codex import sync_codex
-from install_antigravity import install_antigravity
+from guard_settings import JQ_REQUIRED
+from install_files import (
+    BOLD, DIM, GREEN, RED, REPO_ROOT, YELLOW, c, install_engines, install_supervisor_assets,
+    prepare_project, step,
+)
 
-REPO_ROOT     = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TEMPLATES_DIR = os.path.join(REPO_ROOT, "policy", "templates")
 SCANNER_PY    = os.path.join(REPO_ROOT, "core/scripts/audit_scanner.py")
 GUARD_PY      = os.path.join(REPO_ROOT, "core/scripts/guard_installer.py")
 GIAMTHI_PY    = os.path.join(REPO_ROOT, "core/scripts/giamthi_service.py")
 
-CLAUDE_COPY_DIRS = (
-    ("core/hooks", ".claude/hooks"),
-    ("core/commands", ".claude/commands"),
-    ("core/agents", ".claude/agents"),
-    ("core/skills", ".claude/skills"),
-    ("core/rules", ".claude/rules"),
-    ("core/scripts", ".claude/scripts"),
-    ("core/gates", ".claude/gates"),
-    ("gates", ".claude/gates"),
+GUARDS_FAILED_EXIT = 3  # A guard could not be registered.
+
+DEFAULT_GUARDS = (
+    "guard-destructive",
+    "db-protect",
+    "api-destruct-guard",
+    "token-scope-guard",
+    "audit-log",
 )
-
-BOLD  = "\033[1m"; GREEN = "\033[32m"; YELLOW = "\033[33m"
-RED   = "\033[31m"; CYAN  = "\033[36m"; DIM   = "\033[2m"; RESET = "\033[0m"
-
-def no_color():
-    return os.environ.get("YANA_NO_COLOR") or not sys.stdout.isatty()
-
-def c(code, text):
-    return text if no_color() else f"{code}{text}{RESET}"
-
-def step(n, total, label):
-    print(f"  {c(CYAN, f'[{n}/{total}]')} {label}")
-
-
-YANA_AI_IGNORE_DEFAULT = """\
-# .yana-aiignore — suppress known-safe findings
-# Format: RULE_ID:path/to/file   or   path/glob/**
-#
-# Examples:
-#   CI003:.github/workflows/deploy.yml   # accepted risk
-#   SH008:scripts/legacy.sh              # false positive
-"""
-
-GITIGNORE_ADDITIONS = """\
-
-# Yana AI
-.yana-ai/
-.claude/state/
-yana-ai-audit.sarif
-yana-ai-audit-report.md
-"""
-
-
-def write_if_missing(path: str, content: str, label: str, dry_run: bool) -> bool:
-    if os.path.exists(path):
-        print(f"     {c(DIM, 'skip')} {label} (already exists)")
-        return False
-    if dry_run:
-        print(f"     {c(YELLOW, 'would write')} {label}")
-        return True
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w") as f:
-        f.write(content)
-    print(f"     {c(GREEN, '✓')} {label}")
-    return True
-
-
-def append_if_missing(path: str, content: str, marker: str, label: str, dry_run: bool):
-    existing = ""
-    if os.path.exists(path):
-        with open(path) as f:
-            existing = f.read()
-    if marker in existing:
-        print(f"     {c(DIM, 'skip')} {label} (already present)")
-        return
-    if dry_run:
-        print(f"     {c(YELLOW, 'would append')} {label}")
-        return
-    with open(path, "a") as f:
-        f.write(content)
-    print(f"     {c(GREEN, '✓')} {label}")
-
-
-def copy_template(src_name: str, dest: str, label: str, dry_run: bool):
-    src = os.path.join(TEMPLATES_DIR, src_name)
-    if os.path.exists(dest):
-        print(f"     {c(DIM, 'skip')} {label} (already exists)")
-        return
-    if not os.path.exists(src):
-        print(f"     {c(RED, 'missing')} template {src_name}")
-        return
-    if dry_run:
-        print(f"     {c(YELLOW, 'would write')} {label}")
-        return
-    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
-    shutil.copy2(src, dest)
-    print(f"     {c(GREEN, '✓')} {label}")
-
-
-def copy_tree(source: Path, destination: Path, dry_run: bool) -> int:
-    if not source.exists():
-        return 0
-    written = 0
-    for source_path in sorted(path for path in source.rglob("*") if path.is_file()):
-        relative_path = source_path.relative_to(source)
-        destination_path = destination / relative_path
-        if destination_path.exists() and source_path.read_bytes() == destination_path.read_bytes():
-            continue
-        written += 1
-        if dry_run:
-            continue
-        destination_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source_path, destination_path)
-    return written
-
-
-def sync_claude(target: Path, dry_run: bool) -> int:
-    source_root = Path(REPO_ROOT)
-    written = 0
-    for source_rel, destination_rel in CLAUDE_COPY_DIRS:
-        written += copy_tree(
-            source_root / source_rel,
-            target / destination_rel,
-            dry_run,
-        )
-    written += copy_tree(
-        source_root / ".claude-plugin",
-        target / ".claude-plugin",
-        dry_run,
-    )
-    return written
 
 
 def run_audit(target: str) -> dict | None:
@@ -152,6 +43,60 @@ def run_audit(target: str) -> dict | None:
         return None
 
 
+def failure_reason(result: subprocess.CompletedProcess) -> str:
+    """Pick the line of guard_installer output that explains a failure, not a trailing hint."""
+    lines = [ln.strip() for ln in (result.stderr + "\n" + result.stdout).splitlines() if ln.strip()]
+    for marker in ("Error:", "⚠"):
+        for line in lines:
+            if marker in line:
+                return line
+    return lines[-1] if lines else f"exit code {result.returncode}"
+
+
+def register_guards(target: str, names: tuple[str, ...]) -> tuple[list[tuple[str, str]], list[str]]:
+    """Register guards through guard_installer.py.
+
+    Returns (failures, untried): (name, reason) for each guard that failed, and the guards
+    never attempted because settings.json could not be read.
+    """
+    failures: list[tuple[str, str]] = []
+    for index, name in enumerate(names):
+        result = subprocess.run(
+            [sys.executable, GUARD_PY, "install", name, "--target", target],
+            capture_output=True, text=True,
+        )
+        if result.returncode == 0:
+            if result.stderr:
+                print(result.stderr, end="", file=sys.stderr)
+            for line in result.stdout.splitlines():
+                if "custom command" in line:
+                    print(line)
+            continue
+        failures.append((name, failure_reason(result)))
+        if result.returncode == 2:
+            # settings.json cannot be read: every later guard would fail the same way
+            return failures, list(names[index + 1:])
+    return failures, []
+
+
+def guard_step(target: str, names: tuple[str, ...], dry_run: bool) -> bool:
+    """Register guards and print the outcome. Returns True when any guard was not installed."""
+    if dry_run:
+        print(f"     {c(YELLOW, 'would register')} {', '.join(names)} in .claude/settings.json")
+        return False
+    failures, untried = register_guards(target, names)
+    if not failures:
+        selection = "eligible guards" if names == ("all",) else ", ".join(names)
+        print(f"     {c(GREEN, '✓')} guards registered: {selection}")
+        return False
+    for guard_name, reason in failures:
+        print(f"     {c(YELLOW, '!')} {guard_name} was NOT installed: {reason}")
+    if untried:
+        print(f"     {c(YELLOW, '!')} not attempted: {', '.join(untried)}")
+    print(f"     Fix that, then run: yana-ai guard install <name> --target {shlex.quote(target)}")
+    return True
+
+
 def should_install_supervisor(mode: str) -> bool:
     if mode == "install":
         return True
@@ -161,22 +106,7 @@ def should_install_supervisor(mode: str) -> bool:
     return answer.strip().lower() in {"y", "yes"}
 
 
-def install_supervisor_assets(target: Path, dry_run: bool) -> int:
-    assets = ("giamthi-watch.sh", "verify-audit-chain.sh", "verify_audit_chain.py")
-    written = 0
-    for name in assets:
-        source = Path(REPO_ROOT) / "core/scripts" / name
-        destination = target / ".claude/scripts" / name
-        if destination.exists() and destination.read_bytes() == source.read_bytes():
-            continue
-        written += 1
-        if not dry_run:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, destination)
-    return written
-
-
-def main():
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="yana-ai install",
         description="One-command yana-ai setup for a project",
@@ -187,8 +117,22 @@ def main():
                         help="Show what would be created without writing")
     parser.add_argument("--no-audit", action="store_true",
                         help="Skip initial audit scan")
-    parser.add_argument("--guards", action="store_true",
-                        help="Also install runtime guards (yana-ai guard install all)")
+    guard_mode = parser.add_mutually_exclusive_group()
+    guard_mode.add_argument(
+        "--guards", action="store_true",
+        help="Register EVERY guard that has a Claude Code event (about 50), not just the "
+             f"{len(DEFAULT_GUARDS)} default ones: {', '.join(DEFAULT_GUARDS)}")
+    guard_mode.add_argument(
+        "--no-guards", action="store_true",
+        help="Copy the files but register no hook in .claude/settings.json "
+             "(nothing is blocked until you run: yana-ai guard install <name>)")
+    parser.add_argument(
+        "--profile",
+        choices=("full", "lite"),
+        default="full",
+        help="full = hooks, rules, scripts, commands, agents and every skill (default). "
+             "lite skips Claude skills, agents and commands. Codex always installs in full.",
+    )
     parser.add_argument(
         "--engine",
         choices=("all", "claude", "codex", "antigravity"),
@@ -203,136 +147,35 @@ def main():
         help="OS-level Giám thị setup: ask interactively, install explicitly, or skip (default: ask)",
     )
     args = parser.parse_args()
+    if args.guards and args.engine not in ("all", "claude"):
+        parser.error("--guards requires --engine claude or --engine all")
+    return args
 
-    target = os.path.abspath(args.target)
-    install_claude = args.engine in ("all", "claude")
-    install_codex = args.engine in ("all", "codex")
-    install_agy = args.engine == "antigravity"
-    if install_agy and shutil.which("node") is None:
-        print(c(RED, "  node not found: the Antigravity PreToolUse hook needs Node to run."))
-        sys.exit(1)
-    total = 4 + (2 if install_claude else 0) + (1 if install_codex else 0) + (1 if install_agy else 0)
-    total += 1 if args.guards else 0
-    install_supervisor = should_install_supervisor(args.supervisor)
-    total += 1 if install_supervisor else 0
-    current_step = 0
 
-    def next_step(label: str):
-        nonlocal current_step
-        current_step += 1
-        step(current_step, total, label)
-
-    print()
-    print(c(BOLD, "  yana-ai install") + c(DIM, f" — {target}"))
+def setup_supervisor(args: argparse.Namespace, target: str, next_step: Callable[[str], None]) -> None:
+    next_step("OS-level Giám thị supervisor")
+    assets_written = install_supervisor_assets(Path(target), args.dry_run)
+    if assets_written:
+        action = "would install" if args.dry_run else "installed"
+        print(f"     {c(YELLOW if args.dry_run else GREEN, action)} {assets_written} supervisor assets")
     if args.dry_run:
-        print(c(YELLOW, "  [dry-run mode — no files will be written]"))
-    print()
-
-    # 1. .yana-aiignore
-    next_step(".yana-aiignore")
-    write_if_missing(
-        os.path.join(target, ".yana-aiignore"),
-        YANA_AI_IGNORE_DEFAULT, ".yana-aiignore", args.dry_run
-    )
-
-    # 2. .gitignore additions
-    next_step(".gitignore — add Yana AI entries")
-    append_if_missing(
-        os.path.join(target, ".gitignore"),
-        GITIGNORE_ADDITIONS, "# Yana AI", ".gitignore additions", args.dry_run
-    )
-
-    # 3. MCP template
-    next_step(".mcp.recommended.json")
-    copy_template(
-        "mcp-minimal.json",
-        os.path.join(target, ".mcp.recommended.json"),
-        ".mcp.recommended.json", args.dry_run
-    )
-
-    # 4. CI workflow example
-    next_step(".github/workflows/yana-ai-audit.yml")
-    wf_src  = os.path.join(REPO_ROOT, ".github", "workflows", "yana-ai-audit.yml")
-    wf_dest = os.path.join(target, ".github", "workflows", "yana-ai-audit.yml")
-    if os.path.exists(wf_src) and not os.path.exists(wf_dest):
-        if args.dry_run:
-            print(f"     {c(YELLOW, 'would write')} yana-ai-audit.yml workflow")
-        else:
-            os.makedirs(os.path.dirname(wf_dest), exist_ok=True)
-            shutil.copy2(wf_src, wf_dest)
-            print(f"     {c(GREEN, '✓')} .github/workflows/yana-ai-audit.yml")
-    elif os.path.exists(wf_dest):
-        print(f"     {c(DIM, 'skip')} yana-ai-audit.yml (already exists)")
-
-    if install_claude:
-        next_step(".claude/settings.recommended.json")
-        copy_template(
-            "claude-settings.json",
-            os.path.join(target, ".claude", "settings.recommended.json"),
-            ".claude/settings.recommended.json", args.dry_run
+        print(f"     {c(YELLOW, 'would run')} yana-ai giamthi install {target}")
+    else:
+        result = subprocess.run(
+            [sys.executable, GIAMTHI_PY, "install", target],
+            capture_output=True,
+            text=True,
         )
-
-        next_step("Claude agents, skills, commands, hooks, rules, and scripts")
-        claude_written = sync_claude(Path(target), args.dry_run)
-        action = "would update" if args.dry_run else "updated"
-        print(f"     {c(YELLOW if args.dry_run else GREEN, action)} {claude_written} Claude files")
-
-    if install_codex:
-        next_step("Codex agents, skills, commands, hooks, and guidance")
-        codex_counts = sync_codex(Path(target), dry_run=args.dry_run)
-        codex_written = sum(codex_counts.values())
-        action = "would update" if args.dry_run else "updated"
-        print(f"     {c(YELLOW if args.dry_run else GREEN, action)} {codex_written} Codex files")
-
-    if install_agy:
-        next_step("Antigravity rule and PreToolUse hook")
-        try:
-            agy_actions = install_antigravity(Path(target), dry_run=args.dry_run)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"     {c(RED, '✗')} Antigravity setup stopped: {exc}")
-            sys.exit(1)
-        for agy_action in agy_actions:
-            prefix = "would " if args.dry_run else ""
-            print(f"     {c(YELLOW if args.dry_run else GREEN, prefix + agy_action)}")
-
-    # Runtime guards (optional)
-    if args.guards:
-        next_step("runtime guards (yana-ai guard install all)")
-        if args.dry_run:
-            print(f"     {c(YELLOW, 'would run')} yana-ai guard install all --target {target}")
+        if result.returncode == 0:
+            print(f"     {c(GREEN, '✓')} supervisor installed and initial scan requested")
         else:
-            r = subprocess.run(
-                [sys.executable, GUARD_PY, "install", "all", "--target", target],
-                capture_output=True, text=True
-            )
-            if r.returncode == 0:
-                print(f"     {c(GREEN, '✓')} guards installed")
-            else:
-                print(f"     {c(YELLOW, '!')} guard install had warnings")
+            diagnostic = (result.stderr or result.stdout).strip()
+            print(f"     {c(YELLOW, '!')} supervisor setup failed: {diagnostic}")
+            print(f"     Retry: yana-ai giamthi repair {target}")
 
-    if install_supervisor:
-        next_step("OS-level Giám thị supervisor")
-        assets_written = install_supervisor_assets(Path(target), args.dry_run)
-        if assets_written:
-            action = "would install" if args.dry_run else "installed"
-            print(f"     {c(YELLOW if args.dry_run else GREEN, action)} {assets_written} supervisor assets")
-        if args.dry_run:
-            print(f"     {c(YELLOW, 'would run')} yana-ai giamthi install {target}")
-        else:
-            result = subprocess.run(
-                [sys.executable, GIAMTHI_PY, "install", target],
-                capture_output=True,
-                text=True,
-            )
-            if result.returncode == 0:
-                print(f"     {c(GREEN, '✓')} supervisor installed and initial scan requested")
-            else:
-                diagnostic = (result.stderr or result.stdout).strip()
-                print(f"     {c(YELLOW, '!')} supervisor setup failed: {diagnostic}")
-                print(f"     Retry: yana-ai giamthi repair {target}")
 
-    print()
 
+def show_audit(args: argparse.Namespace, target: str) -> None:
     # Initial audit
     if not args.no_audit and not args.dry_run:
         print(c(BOLD, "  Running initial audit…"))
@@ -345,33 +188,101 @@ def main():
             findings = data.get("findings", [])
             if findings:
                 top = findings[:3]
-                print(f"  Top findings:")
+                print("  Top findings:")
                 for f in top:
                     print(f"    {c(rc, f['severity'])} {f['id']}  {f.get('file','')}")
                 print(f"  Run: yana-ai audit {target}  for full report")
         print()
 
-    print(c(GREEN, "  ✓ Setup complete."))
+
+def show_summary(args: argparse.Namespace, target: str, guards_failed: bool) -> None:
+    install_claude = args.engine in ("all", "claude")
+    install_guards = install_claude and not args.no_guards
+    if guards_failed:
+        print(c(YELLOW, "  ! One or more requested guards were NOT installed (see above)."))
+    else:
+        print(c(GREEN, "  ✓ Setup complete."))
     print()
     print("  Next steps:")
     next_number = 1
-    if install_claude:
-        print(f"    {next_number}. Review .claude/settings.recommended.json → merge into settings.json")
+    shown_target = shlex.quote(target if target != os.getcwd() else ".")
+    if install_claude and args.dry_run:
+        print(f"    {next_number}. Dry run: nothing was written and no hook is registered yet.")
         next_number += 1
-    if install_codex:
+    elif install_claude and install_guards and not guards_failed:
+        print(f"    {next_number}. Guards are registered in .claude/settings.json. "
+              "Optional: merge the permissions in .claude/settings.recommended.json")
+        next_number += 1
+    elif install_claude and guards_failed:
+        print(f"    {next_number}. Check existing registrations with yana-ai guard status.")
+        next_number += 1
+    elif install_claude:
+        print(f"    {next_number}. No new hooks registered. Run: yana-ai guard install guard-destructive "
+              f"--target {shown_target}")
+        next_number += 1
+    if args.engine in ("all", "codex"):
         print(f"    {next_number}. Codex support is project-scoped in .codex/ and .agents/skills/")
         next_number += 1
-    if install_agy:
+    if args.engine == "antigravity":
         print(f"    {next_number}. Antigravity: shell commands are screened by .agents/hooks.json "
               "(not when agy runs with --dangerously-skip-permissions)")
         next_number += 1
     print(f"    {next_number}. Review .mcp.recommended.json → rename to .mcp.json")
     next_number += 1
-    print(f"    {next_number}. Run: yana-ai audit {target if target != os.getcwd() else '.'}")
-    if args.guards:
+    print(f"    {next_number}. Run: yana-ai audit {shown_target}")
+    if install_guards and not guards_failed and not args.dry_run:
         next_number += 1
         print(f"    {next_number}. Guards active — check: yana-ai guard status")
     print()
+    if guards_failed:
+        sys.exit(GUARDS_FAILED_EXIT)  # CI and scripts must not read a guard-less install as success
+
+
+def main() -> None:
+    args = parse_args()
+    target = os.path.abspath(args.target)
+    install_claude = args.engine in ("all", "claude")
+    install_codex = args.engine in ("all", "codex")
+    install_agy = args.engine == "antigravity"
+    if install_agy and shutil.which("node") is None:
+        print(c(RED, "  node not found: the Antigravity PreToolUse hook needs Node to run."))
+        sys.exit(1)
+    total = 4 + (2 if install_claude else 0) + (1 if install_codex else 0) + (1 if install_agy else 0)
+    install_guards = install_claude and not args.no_guards
+    if install_guards and not args.dry_run and not shutil.which("jq"):
+        print(c(RED, f"Error: {JQ_REQUIRED}"), file=sys.stderr)
+        sys.exit(GUARDS_FAILED_EXIT)
+    total += 1 if install_guards else 0
+    install_supervisor = should_install_supervisor(args.supervisor)
+    total += 1 if install_supervisor else 0
+    current_step = 0
+    guards_failed = False
+
+    def next_step(label: str) -> None:
+        nonlocal current_step
+        current_step += 1
+        step(current_step, total, label)
+
+    print()
+    print(c(BOLD, "  yana-ai install") + c(DIM, f" — {target}"))
+    if args.dry_run:
+        print(c(YELLOW, "  [dry-run mode — no files will be written]"))
+    print()
+
+    prepare_project(args, target, next_step)
+    install_engines(args, target, next_step)
+    # Runtime guards (on by default for Claude; --no-guards opts out)
+    if install_guards:
+        names = ("all",) if args.guards else DEFAULT_GUARDS
+        label = "every guard with a Claude Code event" if args.guards else f"{len(DEFAULT_GUARDS)} default guards"
+        next_step(f"runtime guards ({label})")
+        guards_failed = guard_step(target, names, args.dry_run)
+
+    if install_supervisor:
+        setup_supervisor(args, target, next_step)
+    print()
+    show_audit(args, target)
+    show_summary(args, target, guards_failed)
 
 
 if __name__ == "__main__":

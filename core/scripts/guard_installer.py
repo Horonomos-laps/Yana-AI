@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Yana AI Guard Installer — runtime control layer hooks for Claude Code projects."""
 
+from __future__ import annotations
+
 import sys
 import os
-import json
 import shutil
 import argparse
 from pathlib import Path
+
+from guard_settings import (
+    JQ_REQUIRED, detach, load_settings, register, registration, save_settings, settings_lock,
+)
 
 try:
     import yaml
@@ -19,6 +24,7 @@ REPO_ROOT  = SCRIPT_DIR.parent.parent
 GUARDS_DIR = REPO_ROOT / "guards"
 INDEX_FILE = GUARDS_DIR / "index.yml"
 HOOKS_SRC  = REPO_ROOT / "core" / "hooks"
+UNSUPPORTED_HOOK_TYPE = "unknown"  # guards/index.yml marker: no Claude Code event assigned yet
 
 # ── colors ────────────────────────────────────────────────────────────────────
 
@@ -36,7 +42,7 @@ RISK_COLOR = {"critical": red, "high": yellow, "medium": cyan}
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
-def load_index():
+def load_index() -> dict:
     if not INDEX_FILE.exists():
         print(red(f"Error: guards index not found at {INDEX_FILE}"), file=sys.stderr)
         sys.exit(3)
@@ -44,66 +50,9 @@ def load_index():
         return yaml.safe_load(f).get("guards", {})
 
 
-def load_settings(path: Path) -> dict:
-    if path.exists():
-        try:
-            with open(path) as f:
-                return json.load(f)
-        except json.JSONDecodeError:
-            return {}
-    return {}
-
-
-def save_settings(path: Path, data: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
-
-
-def hook_command(meta: dict) -> str:
-    return f"bash .claude/hooks/{meta['file']}"
-
-
-def is_installed(settings: dict, hook_type: str, command: str) -> bool:
-    for group in settings.get("hooks", {}).get(hook_type, []):
-        for h in group.get("hooks", []):
-            if h.get("command") == command:
-                return True
-    return False
-
-
-def add_hook_to_settings(settings: dict, hook_type: str, matcher: str, command: str) -> dict:
-    hooks = settings.setdefault("hooks", {})
-    groups = hooks.setdefault(hook_type, [])
-
-    # Find existing group with same matcher
-    for group in groups:
-        if group.get("matcher", "") == matcher:
-            entry = {"type": "command", "command": command}
-            if entry not in group.get("hooks", []):
-                group.setdefault("hooks", []).append(entry)
-            return settings
-
-    # No matching group — create one
-    groups.append({
-        "matcher": matcher,
-        "hooks": [{"type": "command", "command": command}]
-    })
-    return settings
-
-
-def remove_hook_from_settings(settings: dict, hook_type: str, command: str) -> dict:
-    for group in settings.get("hooks", {}).get(hook_type, []):
-        group["hooks"] = [h for h in group.get("hooks", []) if h.get("command") != command]
-    # Prune empty groups
-    if hook_type in settings.get("hooks", {}):
-        settings["hooks"][hook_type] = [g for g in settings["hooks"][hook_type] if g.get("hooks")]
-    return settings
-
 # ── commands ──────────────────────────────────────────────────────────────────
 
-def cmd_list(args):
+def cmd_list(args: argparse.Namespace) -> None:
     guards = load_index()
     print()
     print(bold(cyan("  Yana AI Guard Installer")) + dim(" — runtime control layer"))
@@ -118,122 +67,116 @@ def cmd_list(args):
         print(f"  {bold(name):<22} {dim(ht):<16} {colored_risk:<20} {dim(desc)}")
     print()
     print(dim("  yana-ai guard install <name>   — install a guard"))
-    print(dim("  yana-ai guard install all      — install all 5 guards"))
+    print(dim("  yana-ai guard install all      — install every guard that has a hook event"))
     print(dim("  yana-ai guard status           — check installed guards"))
     print()
 
 
-def cmd_status(args):
-    guards = load_index()
-    target_dir = Path(args.target) if args.target else Path.cwd()
-    settings_path = target_dir / ".claude" / "settings.json"
-    settings = load_settings(settings_path)
-
-    print()
-    print(bold(cyan("  Guard Status")) + dim(f"  —  {target_dir}"))
-    print()
-
-    any_missing = False
-    for name, meta in guards.items():
-        cmd = hook_command(meta)
-        hook_type = meta["hook_type"]
-        installed = is_installed(settings, hook_type, cmd)
-        hook_file = target_dir / ".claude" / "hooks" / meta["file"]
-        script_present = hook_file.exists()
-
-        if installed and script_present:
-            status = green("✓ installed")
-        elif installed and not script_present:
-            status = yellow("⚠ registered but script missing")
-            any_missing = True
-        else:
+def cmd_status(args: argparse.Namespace) -> None:
+    target = Path(args.target or ".").resolve()
+    settings = load_settings(target / ".claude/settings.json")
+    print(bold(cyan("  Guard Status")) + dim(f"  —  {target}"))
+    for name, meta in load_index().items():
+        state = registration(settings, meta)
+        if state == "absent":
             status = dim("✗ not installed")
-            any_missing = True
-
+        elif state == "custom":
+            status = yellow("custom command (kept)")
+        elif state == "legacy":
+            status = yellow("⚠ outdated command or matcher: run install again")
+        else:
+            status = green("✓ installed")
+        if state != "absent" and not (target / ".claude/hooks" / meta["file"]).is_file():
+            status = yellow(f"⚠ {state} registration but script missing")
         print(f"  {bold(name):<22} {status}")
-
-    print()
-    if any_missing:
-        print(dim("  Run: yana-ai guard install <name>  or  yana-ai guard install all"))
-    print()
+    print(dim("  Run: yana-ai guard install <name>  or  yana-ai guard install all"))
 
 
-def cmd_install(args):
+def skip_reason(meta: dict) -> tuple[str, str] | None:
+    if meta.get("hook_type") == UNSUPPORTED_HOOK_TYPE:
+        return "unsupported", "no hook event assigned in guards/index.yml"
+    src = HOOKS_SRC / meta["file"]
+    if not src.is_file():
+        return "missing_source", f"source hook not found at {src}"
+    if src.suffix == ".js" and not shutil.which("node"):
+        return "needs_runtime", "node not found, install Node.js to use this guard"
+    return None
+
+
+def select_guards(name: str) -> dict:
     guards = load_index()
-    target_dir = Path(args.target) if args.target else Path.cwd()
-    settings_path = target_dir / ".claude" / "settings.json"
-
-    names = list(guards.keys()) if args.name == "all" else [args.name]
-
-    for name in names:
-        if name not in guards:
-            print(red(f"Error: unknown guard '{name}'"), file=sys.stderr)
-            print(dim("Run 'yana-ai guard list' to see available guards."), file=sys.stderr)
-            sys.exit(1)
-
-    print()
-    print(bold(f"  Installing to: {target_dir}"))
-    print()
-
-    for name in names:
-        meta   = guards[name]
-        src    = HOOKS_SRC / meta["file"]
-        dst    = target_dir / ".claude" / "hooks" / meta["file"]
-        cmd    = hook_command(meta)
-
-        if not src.exists():
-            print(f"  {yellow('⚠')} {name}: source hook not found at {src} — skipped")
-            continue
-
-        settings = load_settings(settings_path)
-
-        if is_installed(settings, meta["hook_type"], cmd) and dst.exists():
-            print(f"  {yellow('⚠')} {bold(name)} already installed — skipped")
-            continue
-
-        # Copy script
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-
-        # Register in settings.json
-        settings = add_hook_to_settings(settings, meta["hook_type"], meta.get("matcher", ""), cmd)
-        save_settings(settings_path, settings)
-
-        risk = meta.get("risk_level", "")
-        colored_risk = RISK_COLOR.get(risk, dim)(f"[{risk}]")
-        print(f"  {green('✓')} {bold(name):<22} {colored_risk}  {dim(meta['description'])}")
-
-    print()
-    print(dim(f"  settings.json updated: {settings_path}"))
-    print(dim("  Run: yana-ai guard status   to verify"))
-    print()
-
-
-def cmd_remove(args):
-    guards = load_index()
-    name = args.name
-    if name not in guards:
+    if name != "all" and name not in guards:
         print(red(f"Error: unknown guard '{name}'"), file=sys.stderr)
         sys.exit(1)
+    selected = {}
+    failed = False
+    for key in guards if name == "all" else [name]:
+        meta = guards[key]
+        reason = skip_reason(meta)
+        if reason is None:
+            selected[key] = meta
+            continue
+        category, message = reason
+        error = category == "missing_source" or name != "all"
+        failed |= error
+        prefix = "Error:" if error else "⚠"
+        print(f"{prefix} {key} ({category}): {message} — skipped", file=sys.stderr)
+    if failed:
+        sys.exit(1)
+    return selected
 
-    target_dir = Path(args.target) if args.target else Path.cwd()
-    settings_path = target_dir / ".claude" / "settings.json"
-    settings = load_settings(settings_path)
 
-    meta = guards[name]
-    cmd  = hook_command(meta)
-    hook_file = target_dir / ".claude" / "hooks" / meta["file"]
+def cmd_install(args: argparse.Namespace) -> None:
+    target = Path(args.target or ".").resolve()
+    path = target / ".claude/settings.json"
+    if not shutil.which("jq"):
+        print(red(f"Error: {JQ_REQUIRED}"), file=sys.stderr)
+        sys.exit(1)
+    selected = select_guards(args.name)
+    if not selected:
+        print(dim("  No guards eligible for registration."))
+        return
+    print(bold(f"  Installing to: {target}"))
+    with settings_lock(path):
+        settings = load_settings(path)
+        changed = False
+        for name, meta in selected.items():
+            dst = path.parent / "hooks" / meta["file"]
+            state = registration(settings, meta)
+            if state in ("absent", "legacy") or not dst.is_file():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(HOOKS_SRC / meta["file"], dst)
+            if state == "custom":
+                print(yellow(f"  {name}: custom command, kept as configured"))
+            elif state == "current":
+                print(dim(f"  {name} already installed"))
+            else:
+                register(settings, meta)
+                changed = True
+        if changed:
+            save_settings(path, settings)
+            print(green(f"  settings.json updated: {path}"))
 
-    print()
-    remove_hook_from_settings(settings, meta["hook_type"], cmd)
-    save_settings(settings_path, settings)
-    print(f"  {green('✓')} {bold(name)} removed from settings.json")
 
-    if hook_file.exists():
-        hook_file.unlink()
-        print(f"  {green('✓')} hook script deleted: {hook_file}")
+def cmd_remove(args: argparse.Namespace) -> None:
+    guards = load_index()
+    if args.name not in guards:
+        print(red(f"Error: unknown guard '{args.name}'"), file=sys.stderr)
+        sys.exit(1)
+    meta = guards[args.name]
+    path = Path(args.target or ".").resolve() / ".claude/settings.json"
+    with settings_lock(path):
+        settings = load_settings(path)
+        detach(settings, meta)
+        save_settings(path, settings)
+        if registration(settings, meta) == "custom":
+            print(yellow(f"  {args.name}: custom command and script kept"))
+            return
+        hook_file = path.parent / "hooks" / meta["file"]
+        if hook_file.exists():
+            hook_file.unlink()
+        print(green(f"  {args.name} removed"))
 
-    print()
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
@@ -260,7 +203,7 @@ Examples:
 """
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(prog="yana-ai guard", add_help=False)
     parser.add_argument("subcommand", nargs="?", default="list")
     parser.add_argument("name", nargs="?")

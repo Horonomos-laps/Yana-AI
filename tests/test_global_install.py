@@ -1,5 +1,7 @@
 """Machine-wide install: only ever exercised against a temporary HOME."""
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess

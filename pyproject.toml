@@ -27,12 +27,12 @@ classifiers = [
   "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-  "PyYAML>=6.0",
+  "PyYAML>=6.0.5",
   "jsonschema>=4.0",
 ]
 
 [project.optional-dependencies]
-pdf = ["weasyprint>=60.0"]
+pdf = ["weasyprint>=70.0"]
 audit = ["pip-audit>=2.0"]
 presentation = ["python-pptx>=1.0.2"]
 

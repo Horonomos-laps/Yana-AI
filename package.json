@@ -71,6 +71,6 @@
     "postinstall": "node scripts/npm-install.js --auto"
   },
   "dependencies": {
-    "acorn": "^8.19.0"
+    "acorn": "^8.19.2"
   }
 }
